@@ -12,8 +12,8 @@ android {
         applicationId = "tw.carguide"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0-ticket3"
+        versionCode = 4
+        versionName = "0.4.0-ticket4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -47,6 +47,7 @@ dependencies {
     implementation(project(":core-parser"))
     implementation(project(":core-spatial"))
     implementation(project(":feature-overlay"))
+    implementation(project(":feature-audio"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

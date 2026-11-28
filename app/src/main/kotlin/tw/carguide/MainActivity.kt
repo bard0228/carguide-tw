@@ -135,6 +135,8 @@ private fun CarGuideHomeScreen(
     val diagnostics by SpatialGuidanceController.lastDiagnostics.collectAsStateWithLifecycle()
     val hotfixCount by SpatialGuidanceController.hotfixCount.collectAsStateWithLifecycle()
     val isSimulatingSeq by SpatialGuidanceController.isSimulatingSequence.collectAsStateWithLifecycle()
+    val ttsEnabled by SpatialGuidanceController.ttsEnabled.collectAsStateWithLifecycle()
+    val lastSpokenText by SpatialGuidanceController.lastSpokenText.collectAsStateWithLifecycle()
 
     var permissions by remember { mutableStateOf(PermissionChecker.snapshot(context)) }
     var hasCrashReport by remember { mutableStateOf(CrashReportVault.hasReport(context)) }
@@ -323,6 +325,87 @@ private fun CarGuideHomeScreen(
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Ticket #4: Dominant Navigation TTS & AudioFocus Ducking card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "導航語音播報",
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (ttsEnabled) "AudioFocus 壓低音樂不中斷" else "語音播報已靜音",
+                            color = if (ttsEnabled) palette.statusReadyContent else palette.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.innerChipSurface)
+                                .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                                .glassClickable(enabled = ttsEnabled) {
+                                    SpatialGuidanceController.speakDuckingTest(context)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "試聽",
+                                color = if (ttsEnabled) palette.textPrimary else palette.textMuted,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (ttsEnabled) palette.elevatedBadgeBg else palette.innerChipSurface)
+                                .glassClickable {
+                                    SpatialGuidanceController.setTtsEnabled(context, !ttsEnabled)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (ttsEnabled) "已開啟" else "已關閉",
+                                color = if (ttsEnabled) Color.White else palette.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (lastSpokenText.isNotBlank()) {
+                    Text(
+                        text = "最近播報：$lastSpokenText",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
                 }
             }

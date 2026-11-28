@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import tw.carguide.core.parser.NavigationRuntime
 import tw.carguide.core.parser.NotificationParser
 import tw.carguide.core.spatial.AndroidSqliteRoadDataSource
@@ -18,21 +19,28 @@ import tw.carguide.core.spatial.GpsSample
 import tw.carguide.core.spatial.GuidanceDecisionEngine
 import tw.carguide.core.spatial.HotfixInterchangeRepository
 import tw.carguide.core.spatial.SpatialMatcher
+import tw.carguide.feature.audio.NavigationTtsManager
 import java.io.File
 
 /**
  * Process-level coordinator bridging `:core-spatial` (`taiwan_roads.sqlite` +
- * user-editable `hotfix_interchanges.json`) with [NavigationRuntime] and trajectory simulations.
+ * user-editable `hotfix_interchanges.json`), `:feature-audio` (`NavigationTtsManager`),
+ * and [NavigationRuntime].
  */
 object SpatialGuidanceController {
+
+    private const val PREFS_NAME = "carguide_prefs"
+    private const val KEY_TTS_ENABLED = "tts_enabled"
 
     private var dataSource: AndroidSqliteRoadDataSource? = null
     private var hotfixRepo: HotfixInterchangeRepository? = null
     private var hotfixFile: File? = null
     private var engine: GuidanceDecisionEngine? = null
+    private var ttsManager: NavigationTtsManager? = null
 
     private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var simulationJob: Job? = null
+    private var ttsObserverJob: Job? = null
 
     private val _lastDiagnostics = MutableStateFlow(DecisionDiagnostics())
     val lastDiagnostics: StateFlow<DecisionDiagnostics> = _lastDiagnostics.asStateFlow()
@@ -43,6 +51,12 @@ object SpatialGuidanceController {
     private val _isSimulatingSequence = MutableStateFlow(false)
     val isSimulatingSequence: StateFlow<Boolean> = _isSimulatingSequence.asStateFlow()
 
+    private val _ttsEnabled = MutableStateFlow(true)
+    val ttsEnabled: StateFlow<Boolean> = _ttsEnabled.asStateFlow()
+
+    private val _lastSpokenText = MutableStateFlow("")
+    val lastSpokenText: StateFlow<String> = _lastSpokenText.asStateFlow()
+
     @Synchronized
     fun ensureInitialized(context: Context) {
         if (engine != null) return
@@ -50,6 +64,8 @@ object SpatialGuidanceController {
             val appCtx = context.applicationContext
             val ds = AndroidSqliteRoadDataSource.openFromAssetsOrStorage(appCtx)
             val (repo, file) = HotfixInterchangeRepository.loadOrSeedOnAndroid(appCtx)
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val savedTts = prefs.getBoolean(KEY_TTS_ENABLED, true)
 
             dataSource = ds
             hotfixRepo = repo
@@ -59,10 +75,53 @@ object SpatialGuidanceController {
                 spatialMatcher = SpatialMatcher(ds),
                 hotfixRepository = repo
             )
+
+            val manager = NavigationTtsManager(appCtx).also { it.setEnabled(savedTts) }
+            ttsManager = manager
+            _ttsEnabled.value = savedTts
+            startTtsStateObserver(manager)
         }.onFailure { err ->
             CrashReportVault.recordHandledError("SpatialGuidanceController.ensureInitialized", err)
             throw err
         }
+    }
+
+    private fun startTtsStateObserver(manager: NavigationTtsManager) {
+        if (ttsObserverJob != null) return
+        controllerScope.launch {
+            manager.lastSpokenText.collectLatest { spoken ->
+                _lastSpokenText.value = spoken
+            }
+        }
+        ttsObserverJob = controllerScope.launch {
+            NavigationRuntime.stateHolder.uiState.collectLatest { state ->
+                val event = state.activeEvent
+                if (state.isNavigating && event != null) {
+                    manager.onGuidanceEvent(event)
+                } else {
+                    manager.onNavigationCleared()
+                }
+            }
+        }
+    }
+
+    fun setTtsEnabled(context: Context, enabled: Boolean) {
+        ensureInitialized(context)
+        _ttsEnabled.value = enabled
+        ttsManager?.setEnabled(enabled)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_TTS_ENABLED, enabled)
+            .apply()
+    }
+
+    fun speakDuckingTest(context: Context) {
+        ensureInitialized(context)
+        ttsManager?.speak(
+            text = "前方一公里準備靠最右側車道，切入國道一號南下匝道",
+            flushQueue = true
+        )
     }
 
     fun reloadHotfixFile(): Int {

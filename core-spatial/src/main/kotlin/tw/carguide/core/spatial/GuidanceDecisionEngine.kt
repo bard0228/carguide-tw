@@ -94,7 +94,8 @@ class GuidanceDecisionEngine(
                     hotfix.triggerRadiusMeters >= 800,
                 roadPrefix = notification.roadPrefix,
                 chainedManeuver = notification.chainedManeuver,
-                vehicleHeadingDeg = gps.headingDeg
+                vehicleHeadingDeg = gps.headingDeg,
+                ttsOverride = hotfix.ttsOverride
             )
             return DecisionResult(
                 event = event,
