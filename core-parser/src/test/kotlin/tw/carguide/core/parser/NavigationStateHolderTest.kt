@@ -90,4 +90,30 @@ class NavigationStateHolderTest {
         assertEquals(DisplayMode.HIDDEN, holder.uiState.value.displayMode)
         assertNull(holder.uiState.value.activeEvent)
     }
+
+    @Test
+    fun `manual expand after stale fallback is not reverted by subsequent stale ticks`() {
+        var now = 10_000L
+        val holder = NavigationStateHolder(clockMs = { now })
+
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "280 公尺", text = "右轉公益路", timestampMs = now)
+        )
+        // Malformed notification triggers stale fallback after 5s
+        now = 16_000L
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "異常通知", text = "", timestampMs = now)
+        )
+        assertEquals(DisplayMode.COLLAPSED_PILL, holder.uiState.value.displayMode)
+        assertTrue(holder.uiState.value.isStaleFallback)
+
+        // User taps pill to expand -> MUST become EXPANDED_OVERLAY
+        holder.toggleManualCollapse()
+        assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
+
+        // Subsequent 1s ticker ticks MUST NOT yank it back to COLLAPSED_PILL
+        now = 17_000L
+        holder.evaluateStaleGrace(now)
+        assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
+    }
 }

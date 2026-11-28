@@ -14,6 +14,7 @@
 *.jks
 *.osm.pbf
 *.sqlite
+!app/src/main/assets/taiwan_roads.sqlite
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm

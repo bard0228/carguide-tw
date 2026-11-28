@@ -1,9 +1,14 @@
 package tw.carguide.feature.overlay.ui
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,17 +38,22 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tw.carguide.core.model.DisplayMode
+import tw.carguide.core.model.DistanceUrgencyTier
 import tw.carguide.core.model.GuidanceEvent
+import tw.carguide.core.model.LaneSlot
+import tw.carguide.core.model.ManeuverType
 import tw.carguide.core.model.NavigationUiState
 import tw.carguide.core.model.RoadElevationIntent
 
 /**
- * Ticket #1 minimal verifiable single-window clickable Compose overlay.
+ * Single-window clickable Liquid Glass Compose overlay (Ticket #1 + Ticket #2 spatial verification).
  *
- * Strictly adheres to Out-of-Scope & Strict Fallback:
- * - Zero speed cameras, zero traffic lights, zero duplicate ETA/total trip distance.
- * - Hides road elevation badge when `elevationIntent == RoadElevationIntent.UNKNOWN`.
- * - Smooth spring transitions between COLLAPSED_PILL and EXPANDED_OVERLAY.
+ * - Uses crisp `AnimatedContent` (fade + subtle scale, no per-frame WindowManager resize jitter).
+ * - Strictly enforces ADR-003 Strict Fallback:
+ *   - `event.lanes == null` -> lane strip completely hidden.
+ *   - `event.osmSpeedLimitKmh == null` -> speed limit badge completely hidden.
+ *   - `event.elevationIntent == UNKNOWN` -> elevation badge completely hidden.
+ * - Zero speed cameras, zero traffic lights, zero duplicate total ETA/distance.
  */
 @Composable
 fun GuidanceOverlayCard(
@@ -56,8 +66,6 @@ fun GuidanceOverlayCard(
     val palette = LocalLiquidGlassPalette.current
     val event = uiState.activeEvent
 
-    // When idle (no navigation yet) but overlay is running, render a compact standby pill
-    // so the user can verify overlay readiness immediately in Ticket #1.
     if (!uiState.isNavigating || event == null || uiState.displayMode == DisplayMode.HIDDEN) {
         StandbyPill(
             isListenerConnected = uiState.isListenerConnected,
@@ -72,34 +80,37 @@ fun GuidanceOverlayCard(
     val urgencyColor = palette.urgencyColor(event.urgencyTier)
 
     Box(
-        modifier = modifier
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { _, dragAmount ->
-                    onVerticalDrag(dragAmount)
-                }
+        modifier = modifier.pointerInput(Unit) {
+            detectVerticalDragGestures { _, dragAmount ->
+                onVerticalDrag(dragAmount)
             }
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
+        }
     ) {
-        if (isCollapsed) {
-            CollapsedGuidancePill(
-                event = event,
-                urgencyColor = urgencyColor,
-                isStaleFallback = uiState.isStaleFallback,
-                onExpand = onToggleCollapse,
-                onCloseOverlay = onCloseOverlay
-            )
-        } else {
-            ExpandedGuidanceCard(
-                event = event,
-                urgencyColor = urgencyColor,
-                onCollapse = onToggleCollapse,
-                onCloseOverlay = onCloseOverlay
-            )
+        AnimatedContent(
+            targetState = isCollapsed,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(150)) + scaleIn(initialScale = 0.96f, animationSpec = tween(160)))
+                    .togetherWith(fadeOut(animationSpec = tween(110)))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "overlayExpandCollapse"
+        ) { collapsed ->
+            if (collapsed) {
+                CollapsedGuidancePill(
+                    event = event,
+                    urgencyColor = urgencyColor,
+                    isStaleFallback = uiState.isStaleFallback,
+                    onExpand = onToggleCollapse,
+                    onCloseOverlay = onCloseOverlay
+                )
+            } else {
+                ExpandedGuidanceCard(
+                    event = event,
+                    urgencyColor = urgencyColor,
+                    onCollapse = onToggleCollapse,
+                    onCloseOverlay = onCloseOverlay
+                )
+            }
         }
     }
 }
@@ -120,6 +131,7 @@ private fun StandbyPill(
             .liquidGlassSurface(
                 palette = palette,
                 shape = RoundedCornerShape(999.dp),
+                cornerRadiusDp = 999.dp,
                 isOverlay = true,
                 elevation = 8.dp
             )
@@ -163,6 +175,7 @@ private fun CollapsedGuidancePill(
             .liquidGlassSurface(
                 palette = palette,
                 shape = RoundedCornerShape(999.dp),
+                cornerRadiusDp = 999.dp,
                 isOverlay = true,
                 elevation = 10.dp
             )
@@ -191,6 +204,16 @@ private fun CollapsedGuidancePill(
                 color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
+        }
+
+        if (event.currentSpeedKmh > 0) {
+            Text(
+                text = "${event.currentSpeedKmh} km/h",
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
@@ -227,13 +250,14 @@ private fun ExpandedGuidanceCard(
             .liquidGlassSurface(
                 palette = palette,
                 shape = RoundedCornerShape(24.dp),
+                cornerRadiusDp = 24.dp,
                 isOverlay = true,
                 elevation = 14.dp
             )
             .glassClickable(onClick = onCollapse)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        // Subtle drag handle + elevation badge + quick close
+        // Top strip: drag handle + elevation badge + Hotfix badge + OSM speed limit + controls
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -241,22 +265,44 @@ private fun ExpandedGuidanceCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(28.dp)
+                        .width(24.dp)
                         .height(4.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(palette.textMuted.copy(alpha = 0.35f))
                 )
-                // Strict Fallback: ONLY display elevation badge when intent is known
                 if (event.elevationIntent != RoadElevationIntent.UNKNOWN) {
                     ElevationBadge(intent = event.elevationIntent, compact = false)
                 }
+                if (event.isHotfixMatched) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.hotfixBadgeBg)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "HOTFIX",
+                            color = palette.hotfixBadgeContent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
+                }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Pure OSM Speed Limit badge (Strictly hidden when null)
+                event.osmSpeedLimitKmh?.let { limit ->
+                    OsmSpeedLimitBadge(limitKmh = limit)
+                }
                 CompactActionButton(label = "收合", onClick = onCollapse)
                 CompactActionButton(label = "×", onClick = onCloseOverlay)
             }
@@ -264,7 +310,7 @@ private fun ExpandedGuidanceCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Main maneuver arrow + distance + road name
+        // Main maneuver arrow + distance + road name + live speed
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -293,7 +339,7 @@ private fun ExpandedGuidanceCard(
                     if (event.distanceMeters > 0) {
                         Text(
                             text = distNum,
-                            color = if (event.urgencyTier == tw.carguide.core.model.DistanceUrgencyTier.IMMINENT) {
+                            color = if (event.urgencyTier == DistanceUrgencyTier.IMMINENT) {
                                 urgencyColor
                             } else {
                                 palette.textPrimary
@@ -312,13 +358,13 @@ private fun ExpandedGuidanceCard(
                         )
                     }
 
-                    // Chained maneuver compact pill (absorbed from friend's app)
                     event.chainedManeuver?.let { nextTurn ->
                         Row(
                             modifier = Modifier
                                 .padding(start = 4.dp, bottom = 4.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(palette.innerChipSurface)
+                                .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -358,6 +404,33 @@ private fun ExpandedGuidanceCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            if (event.currentSpeedKmh > 0) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.padding(start = 8.dp)
+                ) {
+                    Text(
+                        text = event.currentSpeedKmh.toString(),
+                        color = palette.textPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        text = "km/h",
+                        color = palette.textMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // Verified OSM / Hotfix Lane Guidance Strip (Strictly hidden when event.lanes == null)
+        event.lanes?.takeIf { it.isNotEmpty() }?.let { lanes ->
+            Spacer(modifier = Modifier.height(10.dp))
+            LaneGuidanceStrip(lanes = lanes)
         }
 
         // Three-tier urgency progress track
@@ -379,6 +452,85 @@ private fun ExpandedGuidanceCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun LaneGuidanceStrip(
+    lanes: List<LaneSlot>,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLiquidGlassPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.innerChipSurface)
+            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        lanes.forEach { slot ->
+            val primaryDir = slot.allowedDirections.firstOrNull { it != ManeuverType.UNKNOWN }
+                ?: ManeuverType.STRAIGHT
+            val activeBg = if (slot.isRecommended) {
+                palette.accentPrimary.copy(alpha = if (palette.isDark) 0.30f else 0.16f)
+            } else {
+                Color.Transparent
+            }
+            val arrowTint = if (slot.isRecommended) {
+                palette.accentPrimary
+            } else {
+                palette.textMuted.copy(alpha = 0.42f)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(activeBg)
+                    .then(
+                        if (slot.isRecommended) {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = palette.accentPrimary.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                ManeuverArrowIcon(
+                    maneuver = primaryDir,
+                    tint = arrowTint,
+                    modifier = Modifier.size(22.dp),
+                    strokeRatio = 0.14f
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OsmSpeedLimitBadge(limitKmh: Int) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+            .border(2.5.dp, Color(0xFFDC2626), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = limitKmh.toString(),
+            color = Color(0xFF0F172A),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            style = TextStyle(fontFeatureSettings = "tnum")
+        )
     }
 }
 
@@ -434,6 +586,7 @@ private fun CompactActionButton(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(palette.innerChipSurface)
+            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
             .glassClickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center

@@ -148,17 +148,27 @@ class OverlayService : Service() {
         val screenHeight = resources.displayMetrics.heightPixels
         val initialY = (36f * density).roundToInt()
 
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        val windowFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            baseFlags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        } else {
+            baseFlags
+        }
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            windowFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
             y = initialY
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                blurBehindRadius = 36
+            }
         }
         windowLayoutParams = params
 

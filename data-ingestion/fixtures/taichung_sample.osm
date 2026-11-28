@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="carguide-tw-taichung-fixture">
+  <!-- 1. Taichung Chongde Rd Sec. 3 / Huanzhong Rd Sec. 1 (Full turn:lanes + maxspeed=50 + 4-way junction) -->
+  <node id="1001" lat="24.19200" lon="120.68480" version="1"/>
+  <node id="1002" lat="24.19450" lon="120.68480" version="1"/>
+  <node id="1003" lat="24.19700" lon="120.68480" version="1"/>
+  <node id="1004" lat="24.19450" lon="120.68200" version="1"/>
+  <node id="1005" lat="24.19450" lon="120.68760" version="1"/>
+
+  <way id="2001" version="1">
+    <nd ref="1001"/>
+    <nd ref="1002"/>
+    <tag k="highway" v="primary"/>
+    <tag k="name" v="崇德路三段"/>
+    <tag k="lanes" v="4"/>
+    <tag k="turn:lanes" v="left|through|through|right"/>
+    <tag k="maxspeed" v="50"/>
+    <tag k="oneway" v="yes"/>
+  </way>
+  <way id="2002" version="1">
+    <nd ref="1002"/>
+    <nd ref="1003"/>
+    <tag k="highway" v="primary"/>
+    <tag k="name" v="崇德路三段"/>
+    <tag k="lanes" v="3"/>
+    <tag k="maxspeed" v="50"/>
+    <tag k="oneway" v="yes"/>
+  </way>
+  <way id="2003" version="1">
+    <nd ref="1004"/>
+    <nd ref="1002"/>
+    <nd ref="1005"/>
+    <tag k="highway" v="primary"/>
+    <tag k="name" v="環中路一段"/>
+    <tag k="lanes" v="4"/>
+    <tag k="maxspeed" v="60"/>
+  </way>
+
+  <!-- 2. Taichung Provincial Highway 74 (Elevated viaduct) -> National Freeway 1 Southbound Ramp -->
+  <node id="1101" lat="24.19120" lon="120.65200" version="1"/>
+  <node id="1102" lat="24.19120" lon="120.64250" version="1"/>
+  <node id="1103" lat="24.19120" lon="120.63500" version="1"/>
+  <node id="1104" lat="24.18850" lon="120.64000" version="1"/>
+
+  <way id="2101" version="1">
+    <nd ref="1101"/>
+    <nd ref="1102"/>
+    <tag k="highway" v="trunk"/>
+    <tag k="name" v="台74線快官霧峰線"/>
+    <tag k="ref" v="台74線"/>
+    <tag k="bridge" v="yes"/>
+    <tag k="layer" v="1"/>
+    <tag k="oneway" v="yes"/>
+    <tag k="lanes" v="3"/>
+    <tag k="turn:lanes" v="through|through|slight_right"/>
+    <tag k="maxspeed" v="80"/>
+  </way>
+  <way id="2102" version="1">
+    <nd ref="1102"/>
+    <nd ref="1103"/>
+    <tag k="highway" v="trunk"/>
+    <tag k="name" v="台74線快官霧峰線"/>
+    <tag k="ref" v="台74線"/>
+    <tag k="bridge" v="yes"/>
+    <tag k="layer" v="1"/>
+    <tag k="oneway" v="yes"/>
+    <tag k="lanes" v="2"/>
+    <tag k="maxspeed" v="80"/>
+  </way>
+  <way id="2103" version="1">
+    <nd ref="1102"/>
+    <nd ref="1104"/>
+    <tag k="highway" v="motorway_link"/>
+    <tag k="name" v="國道1號南下匝道"/>
+    <tag k="ref" v="國道1號"/>
+    <tag k="bridge" v="yes"/>
+    <tag k="layer" v="2"/>
+    <tag k="oneway" v="yes"/>
+    <tag k="lanes" v="1"/>
+    <tag k="maxspeed" v="40"/>
+  </way>
+
+  <!-- 3. Bidirectional urban street with directional turn:lanes:forward / turn:lanes:backward -->
+  <node id="1201" lat="24.15000" lon="120.64600" version="1"/>
+  <node id="1202" lat="24.15000" lon="120.65100" version="1"/>
+
+  <way id="2201" version="1">
+    <nd ref="1201"/>
+    <nd ref="1202"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="name" v="公益路二段"/>
+    <tag k="lanes" v="4"/>
+    <tag k="lanes:forward" v="2"/>
+    <tag k="lanes:backward" v="2"/>
+    <tag k="turn:lanes:forward" v="left|through;right"/>
+    <tag k="turn:lanes:backward" v="left;through|right"/>
+    <tag k="maxspeed" v="50"/>
+  </way>
+
+  <!-- 4. Unlabeled residential lane (Strict Fallback test: NO turn:lanes, NO maxspeed) -->
+  <node id="1301" lat="24.14200" lon="120.66000" version="1"/>
+  <node id="1302" lat="24.14450" lon="120.66000" version="1"/>
+
+  <way id="2301" version="1">
+    <nd ref="1301"/>
+    <nd ref="1302"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="大墩十一街"/>
+  </way>
+
+  <!-- 5. Non-drivable footway (must be filtered out by ingestion) -->
+  <node id="1401" lat="24.14300" lon="120.66100" version="1"/>
+  <node id="1402" lat="24.14350" lon="120.66100" version="1"/>
+  <way id="2401" version="1">
+    <nd ref="1401"/>
+    <nd ref="1402"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="公園步道"/>
+  </way>
+</osm>

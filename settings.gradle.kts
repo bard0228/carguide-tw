@@ -21,4 +21,5 @@ rootProject.name = "carguide-tw"
 include(":app")
 include(":core-model")
 include(":core-parser")
+include(":core-spatial")
 include(":feature-overlay")

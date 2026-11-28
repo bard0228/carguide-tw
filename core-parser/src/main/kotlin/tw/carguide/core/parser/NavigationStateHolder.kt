@@ -29,6 +29,7 @@ class NavigationStateHolder(
     val uiState: StateFlow<NavigationUiState> = _uiState.asStateFlow()
 
     private var lastValidEventTimestampMs: Long = 0L
+    private var staleFallbackApplied: Boolean = false
 
     fun setListenerConnected(connected: Boolean) {
         _uiState.update { it.copy(isListenerConnected = connected) }
@@ -52,8 +53,13 @@ class NavigationStateHolder(
     fun toggleManualCollapse() {
         _uiState.update { state ->
             if (!state.isNavigating) return@update state
-            val nextCollapsed = !state.isManuallyCollapsed
+            val currentlyCollapsed = state.displayMode == DisplayMode.COLLAPSED_PILL
+            val nextCollapsed = !currentlyCollapsed
             val nextMode = if (nextCollapsed) DisplayMode.COLLAPSED_PILL else DisplayMode.EXPANDED_OVERLAY
+            if (!nextCollapsed) {
+                // User explicitly expanded; do not let stale ticker yank it back.
+                staleFallbackApplied = true
+            }
             state.copy(
                 isManuallyCollapsed = nextCollapsed,
                 displayMode = nextMode
@@ -68,44 +74,63 @@ class NavigationStateHolder(
         val now = if (parsed.timestampMs > 0L) parsed.timestampMs else clockMs()
         if (parsed.isValid) {
             val event = parsed.toMinimalGuidanceEvent()
-            lastValidEventTimestampMs = now
-            _uiState.update { prev ->
-                val isNewJunction = prev.activeEvent != null &&
-                    prev.activeEvent!!.targetRoadName.isNotBlank() &&
-                    prev.activeEvent!!.targetRoadName != event.targetRoadName
-                val keepManualCollapse = prev.isManuallyCollapsed && !isNewJunction
-                val nextMode = if (keepManualCollapse) {
-                    DisplayMode.COLLAPSED_PILL
-                } else {
-                    DisplayMode.EXPANDED_OVERLAY
-                }
-                prev.copy(
-                    isNavigating = true,
-                    displayMode = nextMode,
-                    isManuallyCollapsed = keepManualCollapse,
-                    isStaleFallback = false,
-                    activeEvent = event,
-                    lastParsedNotification = parsed
-                )
-            }
+            applyValidGuidanceEvent(event = event, parsed = parsed, nowMs = now)
         } else {
             handleMalformedNotification(parsed, now)
         }
     }
 
     /**
-     * Periodic check (or invoked when malformed notification arrives) to enforce the 5-second grace window.
+     * Publishes an enriched [GuidanceEvent] produced by `:core-spatial` (`GuidanceDecisionEngine`).
+     */
+    fun onEnrichedGuidanceEvent(event: GuidanceEvent, parsed: ParsedNotification? = null) {
+        val now = if (event.timestampMs > 0L) event.timestampMs else clockMs()
+        applyValidGuidanceEvent(event = event, parsed = parsed ?: _uiState.value.lastParsedNotification, nowMs = now)
+    }
+
+    private fun applyValidGuidanceEvent(
+        event: GuidanceEvent,
+        parsed: ParsedNotification?,
+        nowMs: Long
+    ) {
+        lastValidEventTimestampMs = nowMs
+        staleFallbackApplied = false
+        _uiState.update { prev ->
+            val isNewJunction = prev.activeEvent != null &&
+                prev.activeEvent!!.targetRoadName.isNotBlank() &&
+                prev.activeEvent!!.targetRoadName != event.targetRoadName
+            val keepManualCollapse = prev.isManuallyCollapsed && !isNewJunction
+            val nextMode = if (keepManualCollapse) {
+                DisplayMode.COLLAPSED_PILL
+            } else {
+                DisplayMode.EXPANDED_OVERLAY
+            }
+            prev.copy(
+                isNavigating = true,
+                displayMode = nextMode,
+                isManuallyCollapsed = keepManualCollapse,
+                isStaleFallback = false,
+                activeEvent = event,
+                lastParsedNotification = parsed
+            )
+        }
+    }
+
+    /**
+     * Periodic check to enforce the 5-second grace window once without overriding user manual expand.
      */
     fun evaluateStaleGrace(nowMs: Long = clockMs()) {
         val current = _uiState.value
         val previousValid = current.activeEvent ?: return
-        if (!current.isNavigating) return
+        if (!current.isNavigating || staleFallbackApplied) return
 
         val elapsed = nowMs - lastValidEventTimestampMs
         if (elapsed >= STALE_GRACE_PERIOD_MS && current.lastParsedNotification?.isValid == false) {
+            staleFallbackApplied = true
             _uiState.update {
                 it.copy(
                     displayMode = DisplayMode.COLLAPSED_PILL,
+                    isManuallyCollapsed = false,
                     isStaleFallback = true,
                     activeEvent = previousValid
                 )
@@ -118,6 +143,7 @@ class NavigationStateHolder(
      */
     fun onNavigationCleared() {
         lastValidEventTimestampMs = 0L
+        staleFallbackApplied = false
         _uiState.update {
             it.copy(
                 isNavigating = false,
@@ -140,18 +166,19 @@ class NavigationStateHolder(
 
         val elapsed = nowMs - lastValidEventTimestampMs
         if (elapsed < STALE_GRACE_PERIOD_MS) {
-            // Preserve previous valid GuidanceEvent within the 5-second grace window.
+            staleFallbackApplied = false
             _uiState.update {
                 it.copy(
                     lastParsedNotification = parsed,
                     isStaleFallback = false
                 )
             }
-        } else {
-            // Grace window exceeded -> safely degrade to COLLAPSED_PILL without crashing.
+        } else if (!staleFallbackApplied) {
+            staleFallbackApplied = true
             _uiState.update {
                 it.copy(
                     displayMode = DisplayMode.COLLAPSED_PILL,
+                    isManuallyCollapsed = false,
                     isStaleFallback = true,
                     lastParsedNotification = parsed
                 )

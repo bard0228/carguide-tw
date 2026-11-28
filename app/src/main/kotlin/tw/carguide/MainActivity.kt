@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -57,6 +57,7 @@ import tw.carguide.core.parser.NotificationParser
 import tw.carguide.feature.overlay.OverlayService
 import tw.carguide.feature.overlay.ui.CarGuideTheme
 import tw.carguide.feature.overlay.ui.GuidanceOverlayCard
+import tw.carguide.feature.overlay.ui.LiquidGlassAmbientBackdrop
 import tw.carguide.feature.overlay.ui.LocalLiquidGlassPalette
 import tw.carguide.feature.overlay.ui.glassClickable
 import tw.carguide.feature.overlay.ui.liquidGlassSurface
@@ -70,6 +71,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        SpatialGuidanceController.ensureInitialized(this)
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedTheme = when (prefs.getString(KEY_THEME_MODE, ThemeMode.LIGHT.name)) {
@@ -123,6 +126,9 @@ private fun CarGuideHomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val palette = LocalLiquidGlassPalette.current
 
+    val diagnostics by SpatialGuidanceController.lastDiagnostics.collectAsStateWithLifecycle()
+    val hotfixCount by SpatialGuidanceController.hotfixCount.collectAsStateWithLifecycle()
+
     var permissions by remember { mutableStateOf(PermissionChecker.snapshot(context)) }
 
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
@@ -135,21 +141,17 @@ private fun CarGuideHomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissions = PermissionChecker.snapshot(context)
+                SpatialGuidanceController.reloadHotfixFile()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(palette.pageBackgroundTop, palette.pageBackgroundBottom)
-                )
-            )
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Ambient Morandi light orbs behind translucent Liquid Glass cards
+        LiquidGlassAmbientBackdrop()
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -174,7 +176,7 @@ private fun CarGuideHomeScreen(
                         letterSpacing = (-0.5).sp
                     )
                     Text(
-                        text = "台灣車道與高架導航輔助",
+                        text = "離線 OSM 空間引擎 · Hotfix $hotfixCount 筆",
                         color = palette.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -290,7 +292,7 @@ private fun CarGuideHomeScreen(
                 }
             }
 
-            // Debug Notification Simulator Card (Ticket #1 Tracer Bullet Verification)
+            // Ticket #2: Offline OSM + GPS Trajectory & Hotfix End-to-End Simulator
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -304,7 +306,7 @@ private fun CarGuideHomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "模擬導航通知驗證",
+                        text = "離線 OSM 與軌跡模擬驗證",
                         color = palette.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
@@ -314,6 +316,7 @@ private fun CarGuideHomeScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(palette.innerChipSurface)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
                             .glassClickable { NavigationRuntime.stateHolder.onNavigationCleared() }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
@@ -327,43 +330,71 @@ private fun CarGuideHomeScreen(
                 }
 
                 DebugPresetButton(
-                    label = "台74線 轉 國道1號南下 (1.2km · 上高架＋連環轉向)",
+                    label = "台中 崇德路三段左轉環中路 (OSM 4車道＋速限50)",
                     onClick = {
-                        val parsed = NotificationParser.parse(
-                            title = "1.2 公里",
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "240 公尺",
+                            text = "向左轉前往環中路一段",
+                            lat = 24.1932,
+                            lng = 120.6848,
+                            headingDeg = 2f,
+                            speedKmh = 46,
+                            accuracyMeters = 6f
+                        )
+                    }
+                )
+
+                DebugPresetButton(
+                    label = "台74線 轉 國道1號南下 (Hotfix 強制覆寫3車道)",
+                    onClick = {
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "900 公尺",
                             text = "靠右行駛出口匝道，前往國道1號南下，接著靠左行駛",
-                            subText = "24 分鐘 · 18.4 公里"
+                            lat = 24.1912,
+                            lng = 120.6480,
+                            headingDeg = 270f,
+                            speedKmh = 78,
+                            accuracyMeters = 8f
                         )
-                        NavigationRuntime.stateHolder.onParsedNotification(parsed)
                     }
                 )
 
                 DebugPresetButton(
-                    label = "市民大道 橋下平面 (280m · 切勿上高架)",
+                    label = "台中 大墩十一街無標籤路段 (嚴格降級隱藏車道/速限)",
                     onClick = {
-                        val parsed = NotificationParser.parse(
-                            title = "280 公尺",
-                            text = "靠右走橋下平面側車道前往市民大道四段，切勿上高架橋",
-                            subText = "9 分鐘 · 3.1 公里"
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "120 公尺",
+                            text = "向右轉前往大墩路",
+                            lat = 24.1432,
+                            lng = 120.6600,
+                            headingDeg = 0f,
+                            speedKmh = 28,
+                            accuracyMeters = 6f
                         )
-                        NavigationRuntime.stateHolder.onParsedNotification(parsed)
                     }
                 )
 
                 DebugPresetButton(
-                    label = "市區 公益路二段左轉 (85m · 嚴格降級隱藏高架)",
+                    label = "GPS 飄移 / 隧道斷訊 (精度 48m · 凍結空間匹配)",
                     onClick = {
-                        val parsed = NotificationParser.parse(
-                            title = "85 公尺",
-                            text = "向左轉進入公益路二段",
-                            subText = "5 分鐘 · 1.9 公里"
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "200 公尺",
+                            text = "向左轉前往環中路一段",
+                            lat = 24.1932,
+                            lng = 120.6848,
+                            headingDeg = 0f,
+                            speedKmh = 42,
+                            accuracyMeters = 48f
                         )
-                        NavigationRuntime.stateHolder.onParsedNotification(parsed)
                     }
                 )
 
                 DebugPresetButton(
-                    label = "異常通知格式測試 (驗證 5 秒保護與降級)",
+                    label = "異常通知格式測試 (驗證 5 秒收合＋展開無閃爍)",
                     onClick = {
                         val parsed = NotificationParser.parse(
                             title = "系統同步中",
@@ -375,7 +406,7 @@ private fun CarGuideHomeScreen(
                 )
             }
 
-            // Live inline overlay preview + parsed contract readout
+            // Live inline overlay preview + spatial diagnostics
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -384,7 +415,7 @@ private fun CarGuideHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "即時解析結果預覽",
+                    text = "即時解析與空間匹配狀態",
                     color = palette.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
@@ -400,11 +431,14 @@ private fun CarGuideHomeScreen(
                 val event = uiState.activeEvent
                 if (event != null) {
                     DiagnosticRow("目標路名", event.targetRoadName.ifBlank { "--" })
-                    DiagnosticRow("轉向距離", "${event.distanceMeters} m")
-                    DiagnosticRow("主轉向 / 連環", "${event.maneuver.name} / ${event.chainedManeuver?.name ?: "NONE"}")
-                    DiagnosticRow("高架分流意圖", event.elevationIntent.name)
-                    DiagnosticRow("快速道路屬性", event.roadClassIsExpressway.toString())
-                    DiagnosticRow("嚴格降級檢查", "lanes=${event.lanes}, speedLimit=${event.osmSpeedLimitKmh}")
+                    DiagnosticRow("OSM 匹配路段", diagnostics.matchedRoadName ?: "未匹配 / 已凍結")
+                    DiagnosticRow("Hotfix 覆寫", diagnostics.hotfixId ?: "未命中")
+                    DiagnosticRow("空間凍結狀態", diagnostics.spatialFrozenReason ?: "正常")
+                    DiagnosticRow(
+                        "嚴格降級驗證",
+                        "lanes=${event.lanes?.size ?: "null(隱藏)"}, limit=${event.osmSpeedLimitKmh ?: "null(隱藏)"}"
+                    )
+                    DiagnosticRow("路口分支幾何", "${event.junctionBranches?.size ?: 0} 條分支")
                 }
             }
 
@@ -424,6 +458,7 @@ private fun ThemeSegmentedPill(
             .liquidGlassSurface(
                 palette = palette,
                 shape = RoundedCornerShape(999.dp),
+                cornerRadiusDp = 999.dp,
                 elevation = 4.dp
             )
             .padding(4.dp),
@@ -481,6 +516,7 @@ private fun PermissionRow(
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(palette.innerChipSurface)
+            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(16.dp))
             .glassClickable(enabled = !granted, onClick = onRequest)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -540,6 +576,7 @@ private fun DebugPresetButton(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.innerChipSurface)
+            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
             .glassClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.CenterStart

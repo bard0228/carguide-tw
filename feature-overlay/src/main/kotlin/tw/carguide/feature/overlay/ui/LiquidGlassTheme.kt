@@ -2,11 +2,13 @@ package tw.carguide.feature.overlay.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -20,10 +22,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,23 +39,29 @@ import tw.carguide.core.model.ThemeMode
 
 /**
  * Liquid Glass Design Tokens supporting switchable Light & Dark modes.
- * - Light: Low-saturation cool mist (#F0F3F8) + luminous optical glass + hairline slate edge.
- * - Dark: Deep obsidian frosted glass + Morandi muted neutrals + high-contrast driving accents.
+ * - Light: Low-saturation luminous mist + soft ambient Morandi light orbs + translucent glass cards
+ *   with bright top specular refraction rim and crisp slate hairline border.
+ * - Dark: Deep obsidian backdrop + subtle cyan/indigo ambient glow + dark frosted glass with
+ *   specular rim and high-contrast driving accents.
  */
 @Immutable
 data class LiquidGlassPalette(
     val isDark: Boolean,
     val pageBackgroundTop: Color,
     val pageBackgroundBottom: Color,
-    val ambientGlowPrimary: Color,
-    val ambientGlowSecondary: Color,
+    val ambientOrbOne: Color,
+    val ambientOrbTwo: Color,
+    val ambientOrbThree: Color,
     val glassSurfaceTop: Color,
     val glassSurfaceBottom: Color,
     val overlayCardTop: Color,
     val overlayCardBottom: Color,
+    val specularTopSheen: Color,
+    val specularBottomSheen: Color,
     val glassBorder: Color,
     val glassHighlightBorder: Color,
     val innerChipSurface: Color,
+    val innerChipBorder: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
@@ -62,6 +75,8 @@ data class LiquidGlassPalette(
     val surfaceBadgeContent: Color,
     val stayElevatedBadgeBg: Color,
     val stayElevatedBadgeContent: Color,
+    val hotfixBadgeBg: Color,
+    val hotfixBadgeContent: Color,
     val statusReadyBg: Color,
     val statusReadyContent: Color,
     val statusWarnBg: Color,
@@ -76,19 +91,23 @@ data class LiquidGlassPalette(
 
 val LightLiquidGlassPalette = LiquidGlassPalette(
     isDark = false,
-    pageBackgroundTop = Color(0xFFF0F3F8),
-    pageBackgroundBottom = Color(0xFFE7ECF4),
-    ambientGlowPrimary = Color(0x336482AD),
-    ambientGlowSecondary = Color(0x267FA1C3),
-    glassSurfaceTop = Color(0xD9FFFFFF),
-    glassSurfaceBottom = Color(0xBFF4F7FC),
-    overlayCardTop = Color(0xF0FFFFFF),
-    overlayCardBottom = Color(0xE8EEF3FA),
-    glassBorder = Color(0x1F0F172A),
-    glassHighlightBorder = Color(0xCCFFFFFF),
-    innerChipSurface = Color(0x140F172A),
+    pageBackgroundTop = Color(0xFFE7EFFA),
+    pageBackgroundBottom = Color(0xFFDCE6F4),
+    ambientOrbOne = Color(0x8C7CB9F7),
+    ambientOrbTwo = Color(0x7AA5B4FC),
+    ambientOrbThree = Color(0x6B6EE7D8),
+    glassSurfaceTop = Color(0x9EFFFFFF),
+    glassSurfaceBottom = Color(0x66F1F6FD),
+    overlayCardTop = Color(0xC9FFFFFF),
+    overlayCardBottom = Color(0xADEEF4FC),
+    specularTopSheen = Color(0xB8FFFFFF),
+    specularBottomSheen = Color(0x2EFFFFFF),
+    glassBorder = Color(0x2E0F172A),
+    glassHighlightBorder = Color(0xEBFFFFFF),
+    innerChipSurface = Color(0x66FFFFFF),
+    innerChipBorder = Color(0x240F172A),
     textPrimary = Color(0xFF0F172A),
-    textSecondary = Color(0xFF475569),
+    textSecondary = Color(0xFF334155),
     textMuted = Color(0xFF64748B),
     accentPrimary = Color(0xFF2563EB),
     accentCalm = Color(0xFF0284C7),
@@ -100,25 +119,31 @@ val LightLiquidGlassPalette = LiquidGlassPalette(
     surfaceBadgeContent = Color(0xFFFFFFFF),
     stayElevatedBadgeBg = Color(0xFF1D4ED8),
     stayElevatedBadgeContent = Color(0xFFFFFFFF),
-    statusReadyBg = Color(0x1F0D9488),
+    hotfixBadgeBg = Color(0xFF4F46E5),
+    hotfixBadgeContent = Color(0xFFFFFFFF),
+    statusReadyBg = Color(0x290D9488),
     statusReadyContent = Color(0xFF0F766E),
-    statusWarnBg = Color(0x1FD97706),
+    statusWarnBg = Color(0x29D97706),
     statusWarnContent = Color(0xFFB45309)
 )
 
 val DarkLiquidGlassPalette = LiquidGlassPalette(
     isDark = true,
-    pageBackgroundTop = Color(0xFF0B1120),
-    pageBackgroundBottom = Color(0xFF111827),
-    ambientGlowPrimary = Color(0x2E38BDF8),
-    ambientGlowSecondary = Color(0x246366F1),
-    glassSurfaceTop = Color(0xD91E293B),
-    glassSurfaceBottom = Color(0xCC0F172A),
-    overlayCardTop = Color(0xF0151E31),
-    overlayCardBottom = Color(0xEA0B1220),
-    glassBorder = Color(0x33FFFFFF),
-    glassHighlightBorder = Color(0x4DFFFFFF),
-    innerChipSurface = Color(0x1FFFFFFF),
+    pageBackgroundTop = Color(0xFF080E1A),
+    pageBackgroundBottom = Color(0xFF10192D),
+    ambientOrbOne = Color(0x6B0284C7),
+    ambientOrbTwo = Color(0x5E4F46E5),
+    ambientOrbThree = Color(0x4D0D9488),
+    glassSurfaceTop = Color(0x8C1E293B),
+    glassSurfaceBottom = Color(0x5E0F172A),
+    overlayCardTop = Color(0xC9131C2E),
+    overlayCardBottom = Color(0xB30B1220),
+    specularTopSheen = Color(0x3DFFFFFF),
+    specularBottomSheen = Color(0x14FFFFFF),
+    glassBorder = Color(0x2EFFFFFF),
+    glassHighlightBorder = Color(0x70FFFFFF),
+    innerChipSurface = Color(0x29FFFFFF),
+    innerChipBorder = Color(0x2EFFFFFF),
     textPrimary = Color(0xFFF8FAFC),
     textSecondary = Color(0xFFCBD5E1),
     textMuted = Color(0xFF94A3B8),
@@ -132,9 +157,11 @@ val DarkLiquidGlassPalette = LiquidGlassPalette(
     surfaceBadgeContent = Color(0xFFFFFFFF),
     stayElevatedBadgeBg = Color(0xFF2563EB),
     stayElevatedBadgeContent = Color(0xFFFFFFFF),
-    statusReadyBg = Color(0x2E10B981),
+    hotfixBadgeBg = Color(0xFF6366F1),
+    hotfixBadgeContent = Color(0xFFFFFFFF),
+    statusReadyBg = Color(0x3310B981),
     statusReadyContent = Color(0xFF34D399),
-    statusWarnBg = Color(0x2EF59E0B),
+    statusWarnBg = Color(0x33F59E0B),
     statusWarnContent = Color(0xFFFBBF24)
 )
 
@@ -175,19 +202,68 @@ fun CarGuideTheme(
 }
 
 /**
- * Single-layer frosted Liquid Glass surface with specular vertical gradient and crisp hairline edge.
+ * Ambient luminous Morandi orbs painted behind Liquid Glass panels so translucent glass cards
+ * exhibit visible optical depth and color frosting in both Light and Dark themes.
+ */
+@Composable
+fun LiquidGlassAmbientBackdrop(
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalLiquidGlassPalette.current
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(palette.pageBackgroundTop, palette.pageBackgroundBottom)
+            )
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(palette.ambientOrbOne, Color.Transparent),
+                center = Offset(size.width * 0.14f, size.height * 0.14f),
+                radius = size.width * 0.72f
+            ),
+            radius = size.width * 0.72f,
+            center = Offset(size.width * 0.14f, size.height * 0.14f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(palette.ambientOrbTwo, Color.Transparent),
+                center = Offset(size.width * 0.90f, size.height * 0.42f),
+                radius = size.width * 0.68f
+            ),
+            radius = size.width * 0.68f,
+            center = Offset(size.width * 0.90f, size.height * 0.42f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(palette.ambientOrbThree, Color.Transparent),
+                center = Offset(size.width * 0.25f, size.height * 0.84f),
+                radius = size.width * 0.64f
+            ),
+            radius = size.width * 0.64f,
+            center = Offset(size.width * 0.25f, size.height * 0.84f)
+        )
+    }
+}
+
+/**
+ * Single-layer translucent Liquid Glass surface with:
+ * - Semi-transparent vertical glass tint
+ * - Luminous inner top-bevel specular sheen (optical refraction feel)
+ * - Crisp outer hairline rim
  */
 fun Modifier.liquidGlassSurface(
     palette: LiquidGlassPalette,
     shape: Shape = RoundedCornerShape(24.dp),
+    cornerRadiusDp: Dp = 24.dp,
     isOverlay: Boolean = false,
     elevation: Dp = 10.dp
 ): Modifier = this
     .shadow(
         elevation = elevation,
         shape = shape,
-        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.14f),
-        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.16f)
+        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.42f else 0.10f),
+        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.12f)
     )
     .clip(shape)
     .background(
@@ -199,6 +275,35 @@ fun Modifier.liquidGlassSurface(
             }
         )
     )
+    .drawWithContent {
+        // Subtle top luminous caustic sheen simulating curved glass refraction
+        val radiusPx = minOf(cornerRadiusDp.toPx(), minOf(size.width, size.height) / 2f)
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to palette.specularTopSheen,
+                    0.28f to Color.Transparent,
+                    0.82f to Color.Transparent,
+                    1.0f to palette.specularBottomSheen
+                )
+            ),
+            cornerRadius = CornerRadius(radiusPx, radiusPx)
+        )
+        // Inner luminous bevel rim
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(palette.glassHighlightBorder, Color.Transparent, palette.specularBottomSheen)
+            ),
+            topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
+            size = Size(
+                (size.width - 2.dp.toPx()).coerceAtLeast(0f),
+                (size.height - 2.dp.toPx()).coerceAtLeast(0f)
+            ),
+            cornerRadius = CornerRadius((radiusPx - 1.dp.toPx()).coerceAtLeast(0f)),
+            style = Stroke(width = 1.dp.toPx())
+        )
+        drawContent()
+    }
     .border(
         width = 0.75.dp,
         brush = Brush.verticalGradient(

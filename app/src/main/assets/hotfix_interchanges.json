@@ -1,0 +1,44 @@
+[
+  {
+    "id": "tw-74-to-n1-south",
+    "name": "台74線轉國道1號南下",
+    "lat": 24.1912,
+    "lng": 120.6425,
+    "headingDeg": 270,
+    "headingToleranceDeg": 35,
+    "triggerRadiusMeters": 1200,
+    "requiredKeyword": "國道1號",
+    "elevationIntent": "ELEVATED_RAMP",
+    "totalLanes": 3,
+    "recommendedLaneIndices": [2],
+    "ttsOverride": "前方一公里準備靠最右側車道，切入國道一號南下匝道"
+  },
+  {
+    "id": "tw-xinsheng-bridge-north",
+    "name": "中山北路轉新生高架北上",
+    "lat": 25.0725,
+    "lng": 121.5256,
+    "headingDeg": 15,
+    "headingToleranceDeg": 35,
+    "triggerRadiusMeters": 600,
+    "requiredKeyword": "新生高架",
+    "elevationIntent": "ELEVATED_RAMP",
+    "totalLanes": 5,
+    "recommendedLaneIndices": [2],
+    "ttsOverride": "前方準備切入中央第三車道，直上新生高架道路"
+  },
+  {
+    "id": "tw-civic-blvd-surface",
+    "name": "市民大道橋下平面防誤上建國高架",
+    "lat": 25.0451,
+    "lng": 121.5378,
+    "headingDeg": 90,
+    "headingToleranceDeg": 35,
+    "triggerRadiusMeters": 450,
+    "requiredKeyword": "市民大道",
+    "elevationIntent": "SURFACE_ROAD",
+    "totalLanes": 4,
+    "recommendedLaneIndices": [2, 3],
+    "ttsOverride": "靠右側車道走橋下平面市民大道，切勿誤上建國高架"
+  }
+]
