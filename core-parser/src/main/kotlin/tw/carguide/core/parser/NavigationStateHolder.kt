@@ -1,0 +1,169 @@
+package tw.carguide.core.parser
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import tw.carguide.core.model.DisplayMode
+import tw.carguide.core.model.GuidanceEvent
+import tw.carguide.core.model.NavigationUiState
+import tw.carguide.core.model.ParsedNotification
+import tw.carguide.core.model.ThemeMode
+
+/**
+ * Pure, testable state machine holding the current navigation guidance state.
+ *
+ * Implements the Spec resilience policy:
+ * - When a malformed Google Maps notification arrives, preserves the previous valid state
+ *   for up to [STALE_GRACE_PERIOD_MS] (5 seconds) before safely falling back to [DisplayMode.COLLAPSED_PILL].
+ * - Resets manual collapse when advancing to a new junction (`targetRoadName` changes).
+ */
+class NavigationStateHolder(
+    private val clockMs: () -> Long = { System.currentTimeMillis() }
+) {
+    companion object {
+        const val STALE_GRACE_PERIOD_MS = 5_000L
+    }
+
+    private val _uiState = MutableStateFlow(NavigationUiState())
+    val uiState: StateFlow<NavigationUiState> = _uiState.asStateFlow()
+
+    private var lastValidEventTimestampMs: Long = 0L
+
+    fun setListenerConnected(connected: Boolean) {
+        _uiState.update { it.copy(isListenerConnected = connected) }
+    }
+
+    fun setOverlayRunning(running: Boolean) {
+        _uiState.update { it.copy(isOverlayRunning = running) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun toggleThemeMode() {
+        _uiState.update { state ->
+            val next = if (state.themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
+            state.copy(themeMode = next)
+        }
+    }
+
+    fun toggleManualCollapse() {
+        _uiState.update { state ->
+            if (!state.isNavigating) return@update state
+            val nextCollapsed = !state.isManuallyCollapsed
+            val nextMode = if (nextCollapsed) DisplayMode.COLLAPSED_PILL else DisplayMode.EXPANDED_OVERLAY
+            state.copy(
+                isManuallyCollapsed = nextCollapsed,
+                displayMode = nextMode
+            )
+        }
+    }
+
+    /**
+     * Ingests a parsed notification from [GoogleMapsNotificationListener] or the Debug simulator.
+     */
+    fun onParsedNotification(parsed: ParsedNotification) {
+        val now = if (parsed.timestampMs > 0L) parsed.timestampMs else clockMs()
+        if (parsed.isValid) {
+            val event = parsed.toMinimalGuidanceEvent()
+            lastValidEventTimestampMs = now
+            _uiState.update { prev ->
+                val isNewJunction = prev.activeEvent != null &&
+                    prev.activeEvent!!.targetRoadName.isNotBlank() &&
+                    prev.activeEvent!!.targetRoadName != event.targetRoadName
+                val keepManualCollapse = prev.isManuallyCollapsed && !isNewJunction
+                val nextMode = if (keepManualCollapse) {
+                    DisplayMode.COLLAPSED_PILL
+                } else {
+                    DisplayMode.EXPANDED_OVERLAY
+                }
+                prev.copy(
+                    isNavigating = true,
+                    displayMode = nextMode,
+                    isManuallyCollapsed = keepManualCollapse,
+                    isStaleFallback = false,
+                    activeEvent = event,
+                    lastParsedNotification = parsed
+                )
+            }
+        } else {
+            handleMalformedNotification(parsed, now)
+        }
+    }
+
+    /**
+     * Periodic check (or invoked when malformed notification arrives) to enforce the 5-second grace window.
+     */
+    fun evaluateStaleGrace(nowMs: Long = clockMs()) {
+        val current = _uiState.value
+        val previousValid = current.activeEvent ?: return
+        if (!current.isNavigating) return
+
+        val elapsed = nowMs - lastValidEventTimestampMs
+        if (elapsed >= STALE_GRACE_PERIOD_MS && current.lastParsedNotification?.isValid == false) {
+            _uiState.update {
+                it.copy(
+                    displayMode = DisplayMode.COLLAPSED_PILL,
+                    isStaleFallback = true,
+                    activeEvent = previousValid
+                )
+            }
+        }
+    }
+
+    /**
+     * Clears navigation state when Google Maps navigation ends and removes its notification.
+     */
+    fun onNavigationCleared() {
+        lastValidEventTimestampMs = 0L
+        _uiState.update {
+            it.copy(
+                isNavigating = false,
+                displayMode = DisplayMode.HIDDEN,
+                isManuallyCollapsed = false,
+                isStaleFallback = false,
+                activeEvent = null,
+                lastParsedNotification = null
+            )
+        }
+    }
+
+    private fun handleMalformedNotification(parsed: ParsedNotification, nowMs: Long) {
+        val current = _uiState.value
+        val existingEvent = current.activeEvent
+        if (existingEvent == null || !current.isNavigating) {
+            _uiState.update { it.copy(lastParsedNotification = parsed) }
+            return
+        }
+
+        val elapsed = nowMs - lastValidEventTimestampMs
+        if (elapsed < STALE_GRACE_PERIOD_MS) {
+            // Preserve previous valid GuidanceEvent within the 5-second grace window.
+            _uiState.update {
+                it.copy(
+                    lastParsedNotification = parsed,
+                    isStaleFallback = false
+                )
+            }
+        } else {
+            // Grace window exceeded -> safely degrade to COLLAPSED_PILL without crashing.
+            _uiState.update {
+                it.copy(
+                    displayMode = DisplayMode.COLLAPSED_PILL,
+                    isStaleFallback = true,
+                    lastParsedNotification = parsed
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Process-scoped runtime holder connecting Android Services (`NotificationListenerService`, `OverlayService`)
+ * and Compose UI without holding any `Context` reference.
+ */
+object NavigationRuntime {
+    val stateHolder: NavigationStateHolder = NavigationStateHolder()
+}

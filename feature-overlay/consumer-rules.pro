@@ -1,0 +1,1 @@
+-keep class tw.carguide.feature.overlay.OverlayService { *; }

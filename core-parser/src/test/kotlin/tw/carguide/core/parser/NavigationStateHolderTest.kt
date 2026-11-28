@@ -1,0 +1,93 @@
+package tw.carguide.core.parser
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tw.carguide.core.model.DisplayMode
+
+class NavigationStateHolderTest {
+
+    @Test
+    fun `valid notification expands overlay and malformed notification respects 5s grace window`() {
+        var now = 10_000L
+        val holder = NavigationStateHolder(clockMs = { now })
+
+        val valid = NotificationParser.parse(
+            title = "350 公尺",
+            text = "向左轉進入公益路二段",
+            timestampMs = now
+        )
+        holder.onParsedNotification(valid)
+
+        assertTrue(holder.uiState.value.isNavigating)
+        assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
+        assertEquals("公益路二段", holder.uiState.value.activeEvent?.targetRoadName)
+        assertFalse(holder.uiState.value.isStaleFallback)
+
+        // Malformed notification at +3s (within 5s grace) preserves previous valid state
+        now = 13_000L
+        val malformedEarly = NotificationParser.parse(
+            title = "???",
+            text = "",
+            timestampMs = now
+        )
+        holder.onParsedNotification(malformedEarly)
+
+        assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
+        assertEquals("公益路二段", holder.uiState.value.activeEvent?.targetRoadName)
+        assertFalse(holder.uiState.value.isStaleFallback)
+
+        // Malformed notification at +5.1s degrades safely to COLLAPSED_PILL
+        now = 15_100L
+        val malformedLate = NotificationParser.parse(
+            title = "???",
+            text = "",
+            timestampMs = now
+        )
+        holder.onParsedNotification(malformedLate)
+
+        assertEquals(DisplayMode.COLLAPSED_PILL, holder.uiState.value.displayMode)
+        assertTrue(holder.uiState.value.isStaleFallback)
+        assertNotNull(holder.uiState.value.activeEvent)
+    }
+
+    @Test
+    fun `manual collapse persists on same road and resets on next junction`() {
+        val holder = NavigationStateHolder()
+
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "300 公尺", text = "左轉進入公益路二段", timestampMs = 1_000L)
+        )
+        holder.toggleManualCollapse()
+        assertEquals(DisplayMode.COLLAPSED_PILL, holder.uiState.value.displayMode)
+
+        // Distance updates on same road -> stays collapsed
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "180 公尺", text = "左轉進入公益路二段", timestampMs = 2_000L)
+        )
+        assertEquals(DisplayMode.COLLAPSED_PILL, holder.uiState.value.displayMode)
+
+        // New road -> resets manual collapse and auto-expands
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "400 公尺", text = "右轉進入文心路一段", timestampMs = 3_000L)
+        )
+        assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
+        assertFalse(holder.uiState.value.isManuallyCollapsed)
+    }
+
+    @Test
+    fun `clearing navigation hides overlay cleanly`() {
+        val holder = NavigationStateHolder()
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "200 公尺", text = "右轉文心路", timestampMs = 1_000L)
+        )
+        holder.onNavigationCleared()
+
+        assertFalse(holder.uiState.value.isNavigating)
+        assertEquals(DisplayMode.HIDDEN, holder.uiState.value.displayMode)
+        assertNull(holder.uiState.value.activeEvent)
+    }
+}
