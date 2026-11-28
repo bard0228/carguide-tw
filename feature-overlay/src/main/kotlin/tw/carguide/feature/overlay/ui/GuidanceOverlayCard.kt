@@ -64,6 +64,7 @@ fun GuidanceOverlayCard(
     onCloseOverlay: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    expandedCardWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
     onOpenHud: (() -> Unit)? = null
 ) {
     val palette = LocalLiquidGlassPalette.current
@@ -122,6 +123,7 @@ fun GuidanceOverlayCard(
                     urgencyColor = urgencyColor,
                     onCollapse = onToggleCollapse,
                     onCloseOverlay = onCloseOverlay,
+                    cardWidthDp = expandedCardWidthDp,
                     onOpenHud = onOpenHud
                 )
             }
@@ -254,6 +256,7 @@ private fun ExpandedGuidanceCard(
     urgencyColor: Color,
     onCollapse: () -> Unit,
     onCloseOverlay: () -> Unit,
+    cardWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
     onOpenHud: (() -> Unit)? = null
 ) {
     val palette = LocalLiquidGlassPalette.current
@@ -261,7 +264,13 @@ private fun ExpandedGuidanceCard(
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .then(
+                if (cardWidthDp != androidx.compose.ui.unit.Dp.Unspecified) {
+                    Modifier.width(cardWidthDp)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            )
             .liquidGlassSurface(
                 palette = palette,
                 shape = RoundedCornerShape(24.dp),

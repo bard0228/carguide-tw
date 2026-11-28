@@ -176,38 +176,13 @@ class OverlayService : Service() {
 
             setContent {
                 val uiState by NavigationRuntime.stateHolder.uiState.collectAsStateWithLifecycle()
-                val isExpanded = uiState.isNavigating &&
-                    uiState.activeEvent != null &&
-                    uiState.displayMode == tw.carguide.core.model.DisplayMode.EXPANDED_OVERLAY
-
-                var windowExpanded by androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf(isExpanded)
-                }
-
-                androidx.compose.runtime.LaunchedEffect(isExpanded) {
-                    val lp = windowLayoutParams ?: return@LaunchedEffect
-                    if (!isExpanded) {
-                        // Wait for TopCenter fade-out (100ms) while pill is already centered,
-                        // then trim transparent side margins to WRAP_CONTENT with zero horizontal shift.
-                        delay(115L)
-                    }
-                    windowExpanded = isExpanded
-                    val desiredWidth = if (isExpanded) {
-                        WindowManager.LayoutParams.MATCH_PARENT
-                    } else {
-                        WindowManager.LayoutParams.WRAP_CONTENT
-                    }
-                    if (lp.width != desiredWidth) {
-                        lp.width = desiredWidth
-                        runCatching { windowManager.updateViewLayout(this@apply, lp) }
-                    }
-                }
+                val expandedCardWidthDp = ((resources.displayMetrics.widthPixels / density) - 24f)
+                    .coerceAtLeast(280f)
+                    .dp
 
                 CarGuideTheme(themeMode = uiState.themeMode) {
                     Box(
-                        modifier = Modifier
-                            .then(if (windowExpanded) Modifier.fillMaxWidth() else Modifier)
-                            .padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
                         GuidanceOverlayCard(
@@ -227,6 +202,7 @@ class OverlayService : Service() {
                                     runCatching { windowManager.updateViewLayout(this@apply, lp) }
                                 }
                             },
+                            expandedCardWidthDp = expandedCardWidthDp,
                             onOpenHud = {
                                 val hudIntent = Intent("tw.carguide.hud.ACTION_OPEN_HUD")
                                     .setPackage(packageName)
