@@ -68,6 +68,7 @@ import tw.carguide.feature.audio.NavigationTtsManager
 import tw.carguide.feature.auto.CoolwalkCardBitmapRenderer
 import tw.carguide.feature.auto.CoolwalkCompatibilityMode
 import tw.carguide.feature.auto.CoolwalkRuntimeConfig
+import tw.carguide.feature.hud.WindshieldHudActivity
 import tw.carguide.feature.overlay.OverlayService
 import tw.carguide.feature.overlay.ui.CarGuideTheme
 import tw.carguide.feature.overlay.ui.GuidanceOverlayCard
@@ -337,6 +338,52 @@ private fun CarGuideHomeScreen(
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Ticket #6: Windshield HUD Mode (manual one-tap entry, zero gyroscope auto-switching)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "前檔鏡像 HUD 模式",
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "純黑水平鏡像 · 恆亮防烙印 · 輕觸任意處返回",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF0F172A))
+                        .border(1.dp, palette.accentPrimary, RoundedCornerShape(16.dp))
+                        .glassClickable {
+                            context.startActivity(WindshieldHudActivity.createIntent(context))
+                        }
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "開啟 HUD",
+                        color = Color(0xFF00E5FF),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
@@ -805,7 +852,10 @@ private fun CarGuideHomeScreen(
                         SpatialGuidanceController.cancelSequenceSimulation()
                         NavigationRuntime.stateHolder.onNavigationCleared()
                     },
-                    onVerticalDrag = {}
+                    onVerticalDrag = {},
+                    onOpenHud = {
+                        context.startActivity(WindshieldHudActivity.createIntent(context))
+                    }
                 )
 
                 val event = uiState.activeEvent

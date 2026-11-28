@@ -1,11 +1,11 @@
 package tw.carguide.feature.overlay.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -46,9 +47,10 @@ import tw.carguide.core.model.NavigationUiState
 import tw.carguide.core.model.RoadElevationIntent
 
 /**
- * Single-window clickable Liquid Glass Compose overlay (Ticket #1 + Ticket #2 spatial verification).
+ * Single-window clickable Liquid Glass Compose overlay (Ticket #1-#6).
  *
- * - Uses crisp `AnimatedContent` (fade + subtle scale, no per-frame WindowManager resize jitter).
+ * - Uses TopCenter-anchored `AnimatedContent` (fade + subtle TopCenter scale) so collapse/expand
+ *   always stays dead-center without ever jumping to top-left.
  * - Strictly enforces ADR-003 Strict Fallback:
  *   - `event.lanes == null` -> lane strip completely hidden.
  *   - `event.osmSpeedLimitKmh == null` -> speed limit badge completely hidden.
@@ -61,7 +63,8 @@ fun GuidanceOverlayCard(
     onToggleCollapse: () -> Unit,
     onCloseOverlay: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenHud: (() -> Unit)? = null
 ) {
     val palette = LocalLiquidGlassPalette.current
     val event = uiState.activeEvent
@@ -84,14 +87,24 @@ fun GuidanceOverlayCard(
             detectVerticalDragGestures { _, dragAmount ->
                 onVerticalDrag(dragAmount)
             }
-        }
+        },
+        contentAlignment = Alignment.TopCenter
     ) {
         AnimatedContent(
             targetState = isCollapsed,
+            contentAlignment = Alignment.TopCenter,
             transitionSpec = {
-                fadeIn(animationSpec = tween(140))
-                    .togetherWith(fadeOut(animationSpec = tween(90)))
-                    .using(null)
+                (fadeIn(animationSpec = tween(150)) + scaleIn(
+                    initialScale = 0.94f,
+                    transformOrigin = TransformOrigin(0.5f, 0f),
+                    animationSpec = tween(150)
+                )).togetherWith(
+                    fadeOut(animationSpec = tween(100)) + scaleOut(
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = tween(100)
+                    )
+                ).using(null)
             },
             label = "overlayExpandCollapse"
         ) { collapsed ->
@@ -108,7 +121,8 @@ fun GuidanceOverlayCard(
                     event = event,
                     urgencyColor = urgencyColor,
                     onCollapse = onToggleCollapse,
-                    onCloseOverlay = onCloseOverlay
+                    onCloseOverlay = onCloseOverlay,
+                    onOpenHud = onOpenHud
                 )
             }
         }
@@ -239,7 +253,8 @@ private fun ExpandedGuidanceCard(
     event: GuidanceEvent,
     urgencyColor: Color,
     onCollapse: () -> Unit,
-    onCloseOverlay: () -> Unit
+    onCloseOverlay: () -> Unit,
+    onOpenHud: (() -> Unit)? = null
 ) {
     val palette = LocalLiquidGlassPalette.current
     val (distNum, distUnit) = event.formattedDistance()
@@ -302,6 +317,9 @@ private fun ExpandedGuidanceCard(
                 // Pure OSM Speed Limit badge (Strictly hidden when null)
                 event.osmSpeedLimitKmh?.let { limit ->
                     OsmSpeedLimitBadge(limitKmh = limit)
+                }
+                if (onOpenHud != null) {
+                    CompactActionButton(label = "HUD", onClick = onOpenHud)
                 }
                 CompactVisualChip(label = "收合")
                 CompactActionButton(label = "×", onClick = onCloseOverlay)

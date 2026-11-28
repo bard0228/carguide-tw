@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -179,8 +180,18 @@ class OverlayService : Service() {
                     uiState.activeEvent != null &&
                     uiState.displayMode == tw.carguide.core.model.DisplayMode.EXPANDED_OVERLAY
 
+                var windowExpanded by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(isExpanded)
+                }
+
                 androidx.compose.runtime.LaunchedEffect(isExpanded) {
                     val lp = windowLayoutParams ?: return@LaunchedEffect
+                    if (!isExpanded) {
+                        // Wait for TopCenter fade-out (100ms) while pill is already centered,
+                        // then trim transparent side margins to WRAP_CONTENT with zero horizontal shift.
+                        delay(115L)
+                    }
+                    windowExpanded = isExpanded
                     val desiredWidth = if (isExpanded) {
                         WindowManager.LayoutParams.MATCH_PARENT
                     } else {
@@ -195,7 +206,7 @@ class OverlayService : Service() {
                 CarGuideTheme(themeMode = uiState.themeMode) {
                     Box(
                         modifier = Modifier
-                            .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
+                            .then(if (windowExpanded) Modifier.fillMaxWidth() else Modifier)
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
@@ -215,6 +226,12 @@ class OverlayService : Service() {
                                     lp.y = nextY
                                     runCatching { windowManager.updateViewLayout(this@apply, lp) }
                                 }
+                            },
+                            onOpenHud = {
+                                val hudIntent = Intent("tw.carguide.hud.ACTION_OPEN_HUD")
+                                    .setPackage(packageName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                runCatching { startActivity(hudIntent) }
                             }
                         )
                     }
