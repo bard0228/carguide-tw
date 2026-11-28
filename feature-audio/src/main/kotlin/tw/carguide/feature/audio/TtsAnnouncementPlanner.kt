@@ -155,6 +155,7 @@ class TtsAnnouncementPlanner {
 
     /**
      * Strict Fallback: returns empty string when `lanes == null` or no lanes are recommended.
+     * Speaks from whichever road edge (left or right) is closer for instant driver comprehension.
      */
     private fun formatLaneSpeech(lanes: List<LaneSlot>?): String {
         if (lanes.isNullOrEmpty()) return ""
@@ -162,14 +163,26 @@ class TtsAnnouncementPlanner {
         val recIndices = lanes.filter { it.isRecommended }.map { it.index }.sorted()
         if (recIndices.isEmpty()) return ""
 
-        return when {
-            recIndices.size == 1 && recIndices[0] == 0 -> "請走最左側車道"
-            recIndices.size == 1 && recIndices[0] == total - 1 -> "請走最右側車道"
-            recIndices.size == 1 -> "請走左起第${recIndices[0] + 1}車道"
-            else -> {
-                val nums = recIndices.joinToString("、") { (it + 1).toString() }
-                "請走左起第${nums}車道"
+        if (recIndices.size == 1) {
+            val idx = recIndices[0]
+            return when {
+                idx == 0 -> "請走最左側車道"
+                idx == total - 1 -> "請走最右側車道"
+                idx >= total / 2 -> "請走右起第${total - idx}車道"
+                else -> "請走左起第${idx + 1}車道"
             }
+        }
+
+        // Multiple recommended lanes: measure distance from left edge vs right edge
+        val distFromLeft = recIndices.first()
+        val distFromRight = (total - 1) - recIndices.last()
+        return if (distFromRight < distFromLeft) {
+            // Closer to right edge (e.g. indices [2, 3] of 4 lanes -> "請走右起第1、2車道")
+            val rightNums = recIndices.map { total - it }.sorted().joinToString("、")
+            "請走右起第${rightNums}車道"
+        } else {
+            val leftNums = recIndices.map { it + 1 }.joinToString("、")
+            "請走左起第${leftNums}車道"
         }
     }
 

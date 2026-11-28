@@ -20,17 +20,22 @@ import tw.carguide.core.spatial.GuidanceDecisionEngine
 import tw.carguide.core.spatial.HotfixInterchangeRepository
 import tw.carguide.core.spatial.SpatialMatcher
 import tw.carguide.feature.audio.NavigationTtsManager
+import tw.carguide.feature.auto.CoolwalkCompatibilityMode
+import tw.carguide.feature.auto.CoolwalkRuntimeConfig
 import java.io.File
 
 /**
  * Process-level coordinator bridging `:core-spatial` (`taiwan_roads.sqlite` +
  * user-editable `hotfix_interchanges.json`), `:feature-audio` (`NavigationTtsManager`),
- * and [NavigationRuntime].
+ * `:feature-auto` (`CoolwalkRuntimeConfig`), and [NavigationRuntime].
  */
 object SpatialGuidanceController {
 
     private const val PREFS_NAME = "carguide_prefs"
     private const val KEY_TTS_ENABLED = "tts_enabled"
+    private const val KEY_VOICE_PROFILE = "tts_voice_profile"
+    private const val KEY_COOLWALK_ENABLED = "coolwalk_enabled"
+    private const val KEY_COOLWALK_COMPAT_MODE = "coolwalk_compat_mode"
 
     private var dataSource: AndroidSqliteRoadDataSource? = null
     private var hotfixRepo: HotfixInterchangeRepository? = null
@@ -54,6 +59,9 @@ object SpatialGuidanceController {
     private val _ttsEnabled = MutableStateFlow(true)
     val ttsEnabled: StateFlow<Boolean> = _ttsEnabled.asStateFlow()
 
+    private val _voiceProfile = MutableStateFlow(NavigationTtsManager.VoiceProfile.STANDARD_FEMALE)
+    val voiceProfile: StateFlow<NavigationTtsManager.VoiceProfile> = _voiceProfile.asStateFlow()
+
     private val _lastSpokenText = MutableStateFlow("")
     val lastSpokenText: StateFlow<String> = _lastSpokenText.asStateFlow()
 
@@ -66,6 +74,21 @@ object SpatialGuidanceController {
             val (repo, file) = HotfixInterchangeRepository.loadOrSeedOnAndroid(appCtx)
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedTts = prefs.getBoolean(KEY_TTS_ENABLED, true)
+            val savedVoice = runCatching {
+                NavigationTtsManager.VoiceProfile.valueOf(
+                    prefs.getString(KEY_VOICE_PROFILE, NavigationTtsManager.VoiceProfile.STANDARD_FEMALE.name)
+                        ?: NavigationTtsManager.VoiceProfile.STANDARD_FEMALE.name
+                )
+            }.getOrDefault(NavigationTtsManager.VoiceProfile.STANDARD_FEMALE)
+            val savedCoolwalkEnabled = prefs.getBoolean(KEY_COOLWALK_ENABLED, true)
+            val savedCompatMode = runCatching {
+                CoolwalkCompatibilityMode.valueOf(
+                    prefs.getString(
+                        KEY_COOLWALK_COMPAT_MODE,
+                        CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC.name
+                    ) ?: CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC.name
+                )
+            }.getOrDefault(CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC)
 
             dataSource = ds
             hotfixRepo = repo
@@ -76,9 +99,15 @@ object SpatialGuidanceController {
                 hotfixRepository = repo
             )
 
-            val manager = NavigationTtsManager(appCtx).also { it.setEnabled(savedTts) }
+            val manager = NavigationTtsManager(appCtx).also {
+                it.setEnabled(savedTts)
+                it.setVoiceProfile(savedVoice)
+            }
             ttsManager = manager
             _ttsEnabled.value = savedTts
+            _voiceProfile.value = savedVoice
+            CoolwalkRuntimeConfig.setEnabled(savedCoolwalkEnabled)
+            CoolwalkRuntimeConfig.setCompatibilityMode(savedCompatMode)
             startTtsStateObserver(manager)
         }.onFailure { err ->
             CrashReportVault.recordHandledError("SpatialGuidanceController.ensureInitialized", err)
@@ -113,6 +142,37 @@ object SpatialGuidanceController {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_TTS_ENABLED, enabled)
+            .apply()
+    }
+
+    fun setVoiceProfile(context: Context, profile: NavigationTtsManager.VoiceProfile) {
+        ensureInitialized(context)
+        _voiceProfile.value = profile
+        ttsManager?.setVoiceProfile(profile)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VOICE_PROFILE, profile.name)
+            .apply()
+    }
+
+    fun setCoolwalkEnabled(context: Context, enabled: Boolean) {
+        ensureInitialized(context)
+        CoolwalkRuntimeConfig.setEnabled(enabled)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_COOLWALK_ENABLED, enabled)
+            .apply()
+    }
+
+    fun setCoolwalkCompatibilityMode(context: Context, mode: CoolwalkCompatibilityMode) {
+        ensureInitialized(context)
+        CoolwalkRuntimeConfig.setCompatibilityMode(mode)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_COOLWALK_COMPAT_MODE, mode.name)
             .apply()
     }
 

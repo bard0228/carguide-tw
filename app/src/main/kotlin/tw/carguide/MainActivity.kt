@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -60,6 +64,10 @@ import tw.carguide.core.model.NavigationUiState
 import tw.carguide.core.model.ThemeMode
 import tw.carguide.core.parser.NavigationRuntime
 import tw.carguide.core.parser.NotificationParser
+import tw.carguide.feature.audio.NavigationTtsManager
+import tw.carguide.feature.auto.CoolwalkCardBitmapRenderer
+import tw.carguide.feature.auto.CoolwalkCompatibilityMode
+import tw.carguide.feature.auto.CoolwalkRuntimeConfig
 import tw.carguide.feature.overlay.OverlayService
 import tw.carguide.feature.overlay.ui.CarGuideTheme
 import tw.carguide.feature.overlay.ui.GuidanceOverlayCard
@@ -136,7 +144,11 @@ private fun CarGuideHomeScreen(
     val hotfixCount by SpatialGuidanceController.hotfixCount.collectAsStateWithLifecycle()
     val isSimulatingSeq by SpatialGuidanceController.isSimulatingSequence.collectAsStateWithLifecycle()
     val ttsEnabled by SpatialGuidanceController.ttsEnabled.collectAsStateWithLifecycle()
+    val voiceProfile by SpatialGuidanceController.voiceProfile.collectAsStateWithLifecycle()
     val lastSpokenText by SpatialGuidanceController.lastSpokenText.collectAsStateWithLifecycle()
+    val coolwalkEnabled by CoolwalkRuntimeConfig.enabled.collectAsStateWithLifecycle()
+    val coolwalkCompatMode by CoolwalkRuntimeConfig.compatibilityMode.collectAsStateWithLifecycle()
+    val coolwalkSessionActive by CoolwalkRuntimeConfig.sessionActive.collectAsStateWithLifecycle()
 
     var permissions by remember { mutableStateOf(PermissionChecker.snapshot(context)) }
     var hasCrashReport by remember { mutableStateOf(CrashReportVault.hasReport(context)) }
@@ -400,6 +412,61 @@ private fun CarGuideHomeScreen(
                     }
                 }
 
+                // Voice timbre selector (Standard Female vs Deep Baritone Male)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isFemale = voiceProfile == NavigationTtsManager.VoiceProfile.STANDARD_FEMALE
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isFemale) palette.accentPrimary else palette.innerChipSurface)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
+                            .glassClickable {
+                                SpatialGuidanceController.setVoiceProfile(
+                                    context,
+                                    NavigationTtsManager.VoiceProfile.STANDARD_FEMALE
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "標準女聲",
+                            color = if (isFemale) Color.White else palette.textSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (!isFemale) palette.accentPrimary else palette.innerChipSurface)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
+                            .glassClickable {
+                                SpatialGuidanceController.setVoiceProfile(
+                                    context,
+                                    NavigationTtsManager.VoiceProfile.DEEP_MALE
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "穩重男聲",
+                            color = if (!isFemale) Color.White else palette.textSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 if (lastSpokenText.isNotBlank()) {
                     Text(
                         text = "最近播報：$lastSpokenText",
@@ -407,6 +474,150 @@ private fun CarGuideHomeScreen(
                         fontSize = 12.sp,
                         lineHeight = 16.sp
                     )
+                }
+            }
+
+            // Ticket #5: Android Auto Coolwalk Event-Driven Media Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Android Auto 車機副卡",
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                !coolwalkEnabled -> "已停用（不推送 Coolwalk 副卡）"
+                                coolwalkSessionActive -> "推送中 · 通過路口自動歸還音樂卡"
+                                else -> "待命中 · 進入預警區自動推送 512×512 圖卡"
+                            },
+                            color = when {
+                                !coolwalkEnabled -> palette.textMuted
+                                coolwalkSessionActive -> palette.accentPrimary
+                                else -> palette.statusReadyContent
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (coolwalkEnabled) palette.elevatedBadgeBg else palette.innerChipSurface)
+                            .glassClickable {
+                                SpatialGuidanceController.setCoolwalkEnabled(context, !coolwalkEnabled)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (coolwalkEnabled) "已開啟" else "已關閉",
+                            color = if (coolwalkEnabled) Color.White else palette.textSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Head-unit firmware compatibility toggle (ADR-002)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val preserveMusic =
+                        coolwalkCompatMode == CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (preserveMusic) palette.accentPrimary else palette.innerChipSurface)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
+                            .glassClickable {
+                                SpatialGuidanceController.setCoolwalkCompatibilityMode(
+                                    context,
+                                    CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "保留音樂續播",
+                            color = if (preserveMusic) Color.White else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (!preserveMusic) palette.accentPrimary else palette.innerChipSurface)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
+                            .glassClickable {
+                                SpatialGuidanceController.setCoolwalkCompatibilityMode(
+                                    context,
+                                    CoolwalkCompatibilityMode.ACTIVE_PLAYBACK_TAKEOVER
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "強制接管副卡",
+                            color = if (!preserveMusic) Color.White else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Live 512x512 Coolwalk Album Art preview when an active event is present
+                val activeEvent = uiState.activeEvent
+                if (activeEvent != null) {
+                    val coolwalkPreview = remember(activeEvent) {
+                        CoolwalkCardBitmapRenderer.render(activeEvent).asImageBitmap()
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Coolwalk 副卡即時圖卡預覽（512×512 純黑高對比）",
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Image(
+                            bitmap = coolwalkPreview,
+                            contentDescription = "Android Auto Coolwalk 副卡預覽",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth(0.72f)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .border(1.dp, palette.innerChipBorder, RoundedCornerShape(20.dp))
+                        )
+                    }
                 }
             }
 

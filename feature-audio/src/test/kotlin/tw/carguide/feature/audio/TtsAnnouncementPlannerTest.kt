@@ -127,4 +127,28 @@ class TtsAnnouncementPlannerTest {
         val second = first.copy(targetRoadName = "文心路一段", maneuver = ManeuverType.RIGHT, distanceMeters = 300)
         assertNotNull(planner.plan(second))
     }
+
+    @Test
+    fun `right-side multi-lane guidance speaks from right edge (右起第1、2車道)`() {
+        val planner = TtsAnnouncementPlanner()
+        val civicSurface = GuidanceEvent(
+            timestampMs = 4_000L,
+            targetRoadName = "市民大道四段",
+            distanceMeters = 280,
+            maneuver = ManeuverType.SLIGHT_RIGHT,
+            elevationIntent = RoadElevationIntent.SURFACE_ROAD,
+            lanes = listOf(
+                LaneSlot(0, setOf(ManeuverType.STRAIGHT), false),
+                LaneSlot(1, setOf(ManeuverType.STRAIGHT), false),
+                LaneSlot(2, setOf(ManeuverType.SLIGHT_RIGHT), true),
+                LaneSlot(3, setOf(ManeuverType.SLIGHT_RIGHT), true)
+            ),
+            roadClassIsExpressway = false
+        )
+
+        val announced = planner.plan(civicSurface)
+        assertNotNull(announced)
+        assertTrue(announced!!.text.contains("右起第1、2車道"))
+        assertFalse(announced.text.contains("左起"))
+    }
 }

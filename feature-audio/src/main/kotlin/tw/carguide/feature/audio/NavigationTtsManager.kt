@@ -24,6 +24,11 @@ class NavigationTtsManager(
     private val planner: TtsAnnouncementPlanner = TtsAnnouncementPlanner()
 ) : TextToSpeech.OnInitListener {
 
+    enum class VoiceProfile {
+        STANDARD_FEMALE,
+        DEEP_MALE
+    }
+
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
@@ -47,6 +52,9 @@ class NavigationTtsManager(
     @Volatile
     private var isEnabled: Boolean = true
 
+    @Volatile
+    private var voiceProfile: VoiceProfile = VoiceProfile.STANDARD_FEMALE
+
     private val _lastSpokenText = MutableStateFlow("")
     val lastSpokenText: StateFlow<String> = _lastSpokenText.asStateFlow()
 
@@ -64,7 +72,6 @@ class NavigationTtsManager(
         if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
             engine.setLanguage(Locale.TRADITIONAL_CHINESE)
         }
-        engine.setSpeechRate(1.08f)
         engine.setAudioAttributes(navAudioAttributes)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
@@ -83,6 +90,60 @@ class NavigationTtsManager(
             }
         })
         isTtsReady = true
+        applyVoiceProfile(voiceProfile)
+    }
+
+    fun setVoiceProfile(profile: VoiceProfile) {
+        voiceProfile = profile
+        if (isTtsReady) {
+            applyVoiceProfile(profile)
+        }
+    }
+
+    fun getVoiceProfile(): VoiceProfile = voiceProfile
+
+    private fun applyVoiceProfile(profile: VoiceProfile) {
+        val engine = tts ?: return
+        runCatching {
+            val twVoices = engine.voices
+                ?.filter { v ->
+                    val lang = v.locale.language.lowercase(Locale.ROOT)
+                    val country = v.locale.country.uppercase(Locale.ROOT)
+                    (lang == "zh" || lang == "cmn") && (country == "TW" || v.name.contains("-tw-", ignoreCase = true))
+                }
+                ?.sortedBy { it.name }
+                .orEmpty()
+
+            when (profile) {
+                VoiceProfile.STANDARD_FEMALE -> {
+                    val femaleVoice = twVoices.firstOrNull { v ->
+                        val n = v.name.lowercase(Locale.ROOT)
+                        !n.contains("male") && !n.contains("ctd") && !n.contains("cte")
+                    } ?: twVoices.firstOrNull()
+                    if (femaleVoice != null) engine.voice = femaleVoice
+                    engine.setPitch(1.00f)
+                    engine.setSpeechRate(1.08f)
+                }
+
+                VoiceProfile.DEEP_MALE -> {
+                    // Prefer Google TTS zh-TW male voice packs (e.g. cmn-tw-x-ctd / cte / explicit male)
+                    val maleVoice = twVoices.firstOrNull { v ->
+                        val n = v.name.lowercase(Locale.ROOT)
+                        n.contains("ctd") || n.contains("cte") || n.contains("male")
+                    } ?: twVoices.getOrNull(1) ?: twVoices.firstOrNull()
+
+                    if (maleVoice != null) {
+                        engine.voice = maleVoice
+                    }
+                    // Apply calm, deeper baritone tuning (subtle if native male voice found, deeper if single pack)
+                    val isNativeMale = maleVoice?.name?.lowercase(Locale.ROOT)?.let {
+                        it.contains("ctd") || it.contains("cte") || it.contains("male")
+                    } == true
+                    engine.setPitch(if (isNativeMale) 0.90f else 0.78f)
+                    engine.setSpeechRate(1.01f)
+                }
+            }
+        }
     }
 
     fun setEnabled(enabled: Boolean) {
