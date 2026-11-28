@@ -163,6 +163,15 @@ class OsmRoadExtractor(osmium.SimpleHandler):
             self.node_branches[n2].append((int(w.id), rev_bearing, is_elevated, highway, display_name))
 
 
+GRID_SCALE = 200.0  # ~550m spatial grid cells for Android native B-Tree spatial index
+
+
+def compute_grid_key(lat: float, lng: float) -> int:
+    lat_cell = int(math.floor(lat * GRID_SCALE))
+    lng_cell = int(math.floor(lng * GRID_SCALE))
+    return (lat_cell << 20) | (lng_cell & 0xFFFFF)
+
+
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(
         """
@@ -209,11 +218,17 @@ def init_schema(conn: sqlite3.Connection) -> None:
             start_lng REAL NOT NULL,
             end_lat REAL NOT NULL,
             end_lng REAL NOT NULL,
+            min_lat REAL NOT NULL,
+            max_lat REAL NOT NULL,
+            min_lng REAL NOT NULL,
+            max_lng REAL NOT NULL,
+            grid_key INTEGER NOT NULL,
             bearing_deg REAL NOT NULL,
             FOREIGN KEY (way_id) REFERENCES road_ways(way_id)
         );
 
         CREATE INDEX idx_road_segments_way_id ON road_segments(way_id);
+        CREATE INDEX idx_road_segments_grid_key ON road_segments(grid_key);
 
         CREATE VIRTUAL TABLE road_segments_rtree USING rtree(
             id,
@@ -288,14 +303,36 @@ def build_sqlite(input_path: Path, output_path: Path) -> dict:
                 n1, lat1, lng1 = coords[seq]
                 n2, lat2, lng2 = coords[seq + 1]
                 bearing = compute_bearing_deg(lat1, lng1, lat2, lng2)
+                min_lat, max_lat = min(lat1, lat2), max(lat1, lat2)
+                min_lng, max_lng = min(lng1, lng2), max(lng1, lng2)
+                mid_lat = (lat1 + lat2) * 0.5
+                mid_lng = (lng1 + lng2) * 0.5
+                grid_key = compute_grid_key(mid_lat, mid_lng)
                 cur.execute(
                     """
                     INSERT INTO road_segments (
                         way_id, seq, start_node_id, end_node_id,
-                        start_lat, start_lng, end_lat, end_lng, bearing_deg
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        start_lat, start_lng, end_lat, end_lng,
+                        min_lat, max_lat, min_lng, max_lng,
+                        grid_key, bearing_deg
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (way["way_id"], seq, n1, n2, lat1, lng1, lat2, lng2, bearing),
+                    (
+                        way["way_id"],
+                        seq,
+                        n1,
+                        n2,
+                        lat1,
+                        lng1,
+                        lat2,
+                        lng2,
+                        min_lat,
+                        max_lat,
+                        min_lng,
+                        max_lng,
+                        grid_key,
+                        bearing,
+                    ),
                 )
                 seg_id = cur.lastrowid
                 cur.execute(
@@ -303,13 +340,7 @@ def build_sqlite(input_path: Path, output_path: Path) -> dict:
                     INSERT INTO road_segments_rtree (id, min_lat, max_lat, min_lng, max_lng)
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (
-                        seg_id,
-                        min(lat1, lat2),
-                        max(lat1, lat2),
-                        min(lng1, lng2),
-                        max(lng1, lng2),
-                    ),
+                    (seg_id, min_lat, max_lat, min_lng, max_lng),
                 )
                 segment_count += 1
 
@@ -333,7 +364,7 @@ def build_sqlite(input_path: Path, output_path: Path) -> dict:
 
         built_at = datetime.now(ZoneInfo("Asia/Taipei")).isoformat()
         metadata = [
-            ("schema_version", "1"),
+            ("schema_version", "2"),
             ("source_file", input_path.name),
             ("built_at_taipei", built_at),
             ("way_count", str(len(extractor.ways))),

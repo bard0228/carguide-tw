@@ -63,12 +63,37 @@ object GeoMath {
     }
 
     /**
-     * Expands a point into (minLat, maxLat, minLng, maxLng) for SQLite R*Tree lookup.
+     * Expands a point into (minLat, maxLat, minLng, maxLng) for spatial index lookup.
      */
     fun boundingBox(lat: Double, lng: Double, radiusMeters: Double): DoubleArray {
         val dLat = radiusMeters / METERS_PER_DEG_LAT
         val cosLat = cos(Math.toRadians(lat)).coerceAtLeast(0.1)
         val dLng = radiusMeters / (METERS_PER_DEG_LAT * cosLat)
         return doubleArrayOf(lat - dLat, lat + dLat, lng - dLng, lng + dLng)
+    }
+
+    private const val GRID_SCALE = 200.0
+
+    /**
+     * Returns all 550m spatial grid keys overlapping the bounding box (with 1-cell padding
+     * to catch long segments whose midpoint lies in an adjacent cell).
+     */
+    fun computeGridKeysForBounds(
+        minLat: Double,
+        maxLat: Double,
+        minLng: Double,
+        maxLng: Double
+    ): List<Long> {
+        val latStart = kotlin.math.floor(minLat * GRID_SCALE).toLong() - 1L
+        val latEnd = kotlin.math.floor(maxLat * GRID_SCALE).toLong() + 1L
+        val lngStart = kotlin.math.floor(minLng * GRID_SCALE).toLong() - 1L
+        val lngEnd = kotlin.math.floor(maxLng * GRID_SCALE).toLong() + 1L
+        val keys = ArrayList<Long>()
+        for (latCell in latStart..latEnd) {
+            for (lngCell in lngStart..lngEnd) {
+                keys.add((latCell shl 20) or (lngCell and 0xFFFFFL))
+            }
+        }
+        return keys
     }
 }

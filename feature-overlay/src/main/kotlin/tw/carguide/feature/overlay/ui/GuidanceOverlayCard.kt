@@ -89,9 +89,9 @@ fun GuidanceOverlayCard(
         AnimatedContent(
             targetState = isCollapsed,
             transitionSpec = {
-                (fadeIn(animationSpec = tween(150)) + scaleIn(initialScale = 0.96f, animationSpec = tween(160)))
-                    .togetherWith(fadeOut(animationSpec = tween(110)))
-                    .using(SizeTransform(clip = false))
+                fadeIn(animationSpec = tween(140))
+                    .togetherWith(fadeOut(animationSpec = tween(90)))
+                    .using(null)
             },
             label = "overlayExpandCollapse"
         ) { collapsed ->
@@ -229,7 +229,7 @@ private fun CollapsedGuidancePill(
             ElevationBadge(intent = event.elevationIntent, compact = true)
         }
 
-        CompactActionButton(label = "展開", onClick = onExpand)
+        CompactVisualChip(label = "展開")
         CompactActionButton(label = "×", onClick = onCloseOverlay)
     }
 }
@@ -303,7 +303,7 @@ private fun ExpandedGuidanceCard(
                 event.osmSpeedLimitKmh?.let { limit ->
                     OsmSpeedLimitBadge(limitKmh = limit)
                 }
-                CompactActionButton(label = "收合", onClick = onCollapse)
+                CompactVisualChip(label = "收合")
                 CompactActionButton(label = "×", onClick = onCloseOverlay)
             }
         }
@@ -572,6 +572,26 @@ fun ElevationBadge(
             fontSize = if (compact) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.2.sp
+        )
+    }
+}
+
+@Composable
+private fun CompactVisualChip(label: String) {
+    val palette = LocalLiquidGlassPalette.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.innerChipSurface)
+            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = palette.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }

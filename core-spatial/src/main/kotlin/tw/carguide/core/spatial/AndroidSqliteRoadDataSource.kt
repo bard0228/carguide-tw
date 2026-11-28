@@ -6,10 +6,13 @@ import java.io.Closeable
 import java.io.File
 
 /**
- * Android SQLite R*Tree implementation of [RoadSpatialDataSource].
+ * Android SQLite implementation of [RoadSpatialDataSource].
  *
- * Copies the bundled `taiwan_roads.sqlite` from assets into app storage on first launch
- * (or opens an updated full-Taiwan `taiwan_roads.sqlite` placed by the user in app external files dir).
+ * Uses the native B-Tree spatial `grid_key` index + bounding box columns on `road_segments`
+ * so it runs cleanly on EVERY stock Android / Pixel device (whose system `libsqlite.so` does
+ * NOT bundle the SQLite `rtree` virtual-table extension).
+ *
+ * Automatically refreshes the cached DB from assets when `db_metadata.schema_version` upgrades.
  */
 class AndroidSqliteRoadDataSource(
     private val db: SQLiteDatabase
@@ -21,6 +24,10 @@ class AndroidSqliteRoadDataSource(
         minLng: Double,
         maxLng: Double
     ): List<RoadSegmentCandidate> {
+        val gridKeys = GeoMath.computeGridKeysForBounds(minLat, maxLat, minLng, maxLng)
+        if (gridKeys.isEmpty()) return emptyList()
+
+        val placeholders = gridKeys.joinToString(",") { "?" }
         val sql = """
             SELECT
                 s.seg_id, s.way_id, w.name, w.ref, w.highway, w.oneway,
@@ -29,20 +36,22 @@ class AndroidSqliteRoadDataSource(
                 w.maxspeed, w.is_bridge, w.layer, w.is_link,
                 s.start_node_id, s.end_node_id,
                 s.start_lat, s.start_lng, s.end_lat, s.end_lng, s.bearing_deg
-            FROM road_segments_rtree r
-            JOIN road_segments s ON s.seg_id = r.id
+            FROM road_segments s
             JOIN road_ways w ON w.way_id = s.way_id
-            WHERE r.max_lat >= ? AND r.min_lat <= ?
-              AND r.max_lng >= ? AND r.min_lng <= ?
+            WHERE s.grid_key IN ($placeholders)
+              AND s.max_lat >= ? AND s.min_lat <= ?
+              AND s.max_lng >= ? AND s.min_lng <= ?
             LIMIT 64
         """.trimIndent()
 
-        val args = arrayOf(
-            minLat.toString(),
-            maxLat.toString(),
-            minLng.toString(),
-            maxLng.toString()
-        )
+        val args = ArrayList<String>(gridKeys.size + 4).apply {
+            gridKeys.forEach { add(it.toString()) }
+            add(minLat.toString())
+            add(maxLat.toString())
+            add(minLng.toString())
+            add(maxLng.toString())
+        }.toTypedArray()
+
         val results = ArrayList<RoadSegmentCandidate>()
         db.rawQuery(sql, args).use { c ->
             while (c.moveToNext()) {
@@ -110,23 +119,50 @@ class AndroidSqliteRoadDataSource(
 
     companion object {
         const val DB_FILE_NAME = "taiwan_roads.sqlite"
+        const val REQUIRED_SCHEMA_VERSION = "2"
 
         fun openFromAssetsOrStorage(context: Context): AndroidSqliteRoadDataSource {
             val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
             val dbFile = File(baseDir, DB_FILE_NAME)
-            if (!dbFile.exists() || dbFile.length() == 0L) {
-                context.assets.open(DB_FILE_NAME).use { input ->
-                    dbFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
+
+            val needsCopy = !dbFile.exists() || dbFile.length() == 0L || !hasCompatibleSchema(dbFile)
+            if (needsCopy) {
+                copyAssetToFile(context, dbFile)
             }
+
             val database = SQLiteDatabase.openDatabase(
                 dbFile.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READONLY
             )
             return AndroidSqliteRoadDataSource(database)
+        }
+
+        private fun hasCompatibleSchema(dbFile: File): Boolean {
+            return runCatching {
+                SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    db.rawQuery(
+                        "SELECT value FROM db_metadata WHERE key = 'schema_version' LIMIT 1",
+                        null
+                    ).use { cursor ->
+                        cursor.moveToFirst() && cursor.getString(0) == REQUIRED_SCHEMA_VERSION
+                    }
+                }
+            }.getOrDefault(false)
+        }
+
+        private fun copyAssetToFile(context: Context, targetFile: File) {
+            targetFile.parentFile?.mkdirs()
+            val tempFile = File(targetFile.parentFile, "${DB_FILE_NAME}.tmp")
+            context.assets.open(DB_FILE_NAME).use { input ->
+                tempFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (targetFile.exists()) {
+                targetFile.delete()
+            }
+            tempFile.renameTo(targetFile)
         }
     }
 }

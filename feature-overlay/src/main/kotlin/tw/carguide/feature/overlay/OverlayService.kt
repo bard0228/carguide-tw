@@ -148,16 +148,14 @@ class OverlayService : Service() {
         val screenHeight = resources.displayMetrics.heightPixels
         val initialY = (36f * density).roundToInt()
 
-        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        // CRITICAL: Never set FLAG_BLUR_BEHIND on a non-modal overlay; on Pixel Android 14/15/16
+        // it intercepts touches across the entire screen behind the overlay.
+        val windowFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        val windowFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            baseFlags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-        } else {
-            baseFlags
-        }
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             windowFlags,
@@ -166,9 +164,6 @@ class OverlayService : Service() {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
             y = initialY
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                blurBehindRadius = 36
-            }
         }
         windowLayoutParams = params
 
@@ -180,10 +175,27 @@ class OverlayService : Service() {
 
             setContent {
                 val uiState by NavigationRuntime.stateHolder.uiState.collectAsStateWithLifecycle()
+                val isExpanded = uiState.isNavigating &&
+                    uiState.activeEvent != null &&
+                    uiState.displayMode == tw.carguide.core.model.DisplayMode.EXPANDED_OVERLAY
+
+                androidx.compose.runtime.LaunchedEffect(isExpanded) {
+                    val lp = windowLayoutParams ?: return@LaunchedEffect
+                    val desiredWidth = if (isExpanded) {
+                        WindowManager.LayoutParams.MATCH_PARENT
+                    } else {
+                        WindowManager.LayoutParams.WRAP_CONTENT
+                    }
+                    if (lp.width != desiredWidth) {
+                        lp.width = desiredWidth
+                        runCatching { windowManager.updateViewLayout(this@apply, lp) }
+                    }
+                }
+
                 CarGuideTheme(themeMode = uiState.themeMode) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {

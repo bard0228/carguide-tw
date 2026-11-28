@@ -258,6 +258,9 @@ class SpatialEngineTest {
             minLng: Double,
             maxLng: Double
         ): List<RoadSegmentCandidate> {
+            val gridKeys = GeoMath.computeGridKeysForBounds(minLat, maxLat, minLng, maxLng)
+            if (gridKeys.isEmpty()) return emptyList()
+            val placeholders = gridKeys.joinToString(",") { "?" }
             val sql = """
                 SELECT
                     s.seg_id, s.way_id, w.name, w.ref, w.highway, w.oneway,
@@ -266,19 +269,23 @@ class SpatialEngineTest {
                     w.maxspeed, w.is_bridge, w.layer, w.is_link,
                     s.start_node_id, s.end_node_id,
                     s.start_lat, s.start_lng, s.end_lat, s.end_lng, s.bearing_deg
-                FROM road_segments_rtree r
-                JOIN road_segments s ON s.seg_id = r.id
+                FROM road_segments s
                 JOIN road_ways w ON w.way_id = s.way_id
-                WHERE r.max_lat >= ? AND r.min_lat <= ?
-                  AND r.max_lng >= ? AND r.min_lng <= ?
+                WHERE s.grid_key IN ($placeholders)
+                  AND s.max_lat >= ? AND s.min_lat <= ?
+                  AND s.max_lng >= ? AND s.min_lng <= ?
                 LIMIT 64
             """.trimIndent()
             val results = ArrayList<RoadSegmentCandidate>()
             conn.prepareStatement(sql).use { ps ->
-                ps.setDouble(1, minLat)
-                ps.setDouble(2, maxLat)
-                ps.setDouble(3, minLng)
-                ps.setDouble(4, maxLng)
+                var idx = 1
+                for (key in gridKeys) {
+                    ps.setLong(idx++, key)
+                }
+                ps.setDouble(idx++, minLat)
+                ps.setDouble(idx++, maxLat)
+                ps.setDouble(idx++, minLng)
+                ps.setDouble(idx, maxLng)
                 ps.executeQuery().use { rs ->
                     while (rs.next()) {
                         results.add(
