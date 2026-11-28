@@ -196,13 +196,13 @@ private fun CollapsedGuidancePill(
                 elevation = 10.dp
             )
             .glassClickable(onClick = onExpand)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(28.dp)
                 .clip(CircleShape)
                 .background(urgencyColor.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center
@@ -210,7 +210,7 @@ private fun CollapsedGuidancePill(
             ManeuverArrowIcon(
                 maneuver = event.maneuver,
                 tint = urgencyColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
 
@@ -218,8 +218,10 @@ private fun CollapsedGuidancePill(
             Text(
                 text = "$distNum$distUnit",
                 color = palette.textPrimary,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
@@ -230,16 +232,20 @@ private fun CollapsedGuidancePill(
                 color = palette.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
 
         if (isStaleFallback) {
             Text(
-                text = "訊號待更新",
+                text = "待更新",
                 color = palette.textMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
         } else if (event.elevationIntent != RoadElevationIntent.UNKNOWN) {
             ElevationBadge(intent = event.elevationIntent, compact = true)
@@ -281,7 +287,7 @@ private fun ExpandedGuidanceCard(
             .glassClickable(onClick = onCollapse)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        // Top strip: drag handle + elevation badge + Hotfix badge + OSM speed limit + controls
+        // Top strip: compact badges on left, speed limit + HUD + 收合 + × on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -289,31 +295,33 @@ private fun ExpandedGuidanceCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(24.dp)
+                        .width(20.dp)
                         .height(4.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(palette.textMuted.copy(alpha = 0.35f))
                 )
                 if (event.elevationIntent != RoadElevationIntent.UNKNOWN) {
-                    ElevationBadge(intent = event.elevationIntent, compact = false)
+                    ElevationBadge(intent = event.elevationIntent, compact = true)
                 }
                 if (event.isHotfixMatched) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(palette.hotfixBadgeBg)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "HOTFIX",
                             color = palette.hotfixBadgeContent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.5.sp
+                            letterSpacing = 0.4.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -321,7 +329,7 @@ private fun ExpandedGuidanceCard(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 // Pure OSM Speed Limit badge (Strictly hidden when null)
                 event.osmSpeedLimitKmh?.let { limit ->
@@ -622,14 +630,16 @@ private fun CompactVisualChip(label: String) {
             .clip(RoundedCornerShape(999.dp))
             .background(palette.innerChipSurface)
             .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = palette.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -640,20 +650,26 @@ private fun CompactActionButton(
     onClick: () -> Unit
 ) {
     val palette = LocalLiquidGlassPalette.current
+    val isCloseIcon = label == "×"
     Box(
         modifier = Modifier
+            .then(if (isCloseIcon) Modifier.size(26.dp) else Modifier)
             .clip(RoundedCornerShape(999.dp))
             .background(palette.innerChipSurface)
             .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
             .glassClickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .then(
+                if (isCloseIcon) Modifier else Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = palette.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
+            fontSize = if (isCloseIcon) 14.sp else 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
