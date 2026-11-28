@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +13,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,9 +47,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -128,8 +134,12 @@ private fun CarGuideHomeScreen(
 
     val diagnostics by SpatialGuidanceController.lastDiagnostics.collectAsStateWithLifecycle()
     val hotfixCount by SpatialGuidanceController.hotfixCount.collectAsStateWithLifecycle()
+    val isSimulatingSeq by SpatialGuidanceController.isSimulatingSequence.collectAsStateWithLifecycle()
 
     var permissions by remember { mutableStateOf(PermissionChecker.snapshot(context)) }
+    var hasCrashReport by remember { mutableStateOf(CrashReportVault.hasReport(context)) }
+    var showErrorDialog by remember { mutableStateOf(false) }
+    var secretTapCount by remember { mutableIntStateOf(0) }
 
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -141,6 +151,7 @@ private fun CarGuideHomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissions = PermissionChecker.snapshot(context)
+                hasCrashReport = CrashReportVault.hasReport(context)
                 SpatialGuidanceController.reloadHotfixFile()
             }
         }
@@ -149,7 +160,6 @@ private fun CarGuideHomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Ambient Morandi light orbs behind translucent Liquid Glass cards
         LiquidGlassAmbientBackdrop()
 
         Column(
@@ -161,20 +171,45 @@ private fun CarGuideHomeScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top bar: Title + Light/Dark Liquid Glass switcher
+            // Top bar: Title (tap 5 times to open hidden Crash/Error Report drawer) + Light/Dark switcher
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text(
-                        text = "CarGuide TW",
-                        color = palette.textPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp
-                    )
+                Column(
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        secretTapCount += 1
+                        if (secretTapCount >= 5) {
+                            secretTapCount = 0
+                            hasCrashReport = CrashReportVault.hasReport(context)
+                            showErrorDialog = true
+                        }
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "CarGuide TW",
+                            color = palette.textPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp
+                        )
+                        if (hasCrashReport) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accentImminent)
+                            )
+                        }
+                    }
                     Text(
                         text = "離線 OSM 空間引擎 · Hotfix $hotfixCount 筆",
                         color = palette.textSecondary,
@@ -292,7 +327,7 @@ private fun CarGuideHomeScreen(
                 }
             }
 
-            // Ticket #2: Offline OSM + GPS Trajectory & Hotfix End-to-End Simulator
+            // Ticket #3: Dynamic Auto-Expand/Collapse & Hybrid Junction Simulator
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -306,7 +341,7 @@ private fun CarGuideHomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "離線 OSM 與軌跡模擬驗證",
+                        text = "路口幾何與動態收合驗證",
                         color = palette.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
@@ -317,7 +352,10 @@ private fun CarGuideHomeScreen(
                             .clip(RoundedCornerShape(999.dp))
                             .background(palette.innerChipSurface)
                             .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
-                            .glassClickable { NavigationRuntime.stateHolder.onNavigationCleared() }
+                            .glassClickable {
+                                SpatialGuidanceController.cancelSequenceSimulation()
+                                NavigationRuntime.stateHolder.onNavigationCleared()
+                            }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -329,8 +367,37 @@ private fun CarGuideHomeScreen(
                     }
                 }
 
+                // Primary Ticket #3 end-to-end automated lifecycle button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSimulatingSeq) palette.accentPrepare else palette.accentPrimary)
+                        .glassClickable {
+                            if (isSimulatingSeq) {
+                                SpatialGuidanceController.cancelSequenceSimulation()
+                            } else {
+                                SpatialGuidanceController.startDynamicLifecycleSimulation(context)
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isSimulatingSeq) {
+                            "停止動態巡航模擬"
+                        } else {
+                            "動態巡航模擬（1.5km 膠囊 → 自動展開 → 通過收合）"
+                        },
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
                 DebugPresetButton(
-                    label = "台中 崇德路三段左轉環中路 (OSM 4車道＋速限50)",
+                    label = "台中 崇德路三段左轉環中路 (OSM 4岔幾何＋4車道＋速限50)",
                     onClick = {
                         SpatialGuidanceController.replayTrajectoryPoint(
                             context = context,
@@ -346,7 +413,7 @@ private fun CarGuideHomeScreen(
                 )
 
                 DebugPresetButton(
-                    label = "台74線 轉 國道1號南下 (Hotfix 強制覆寫3車道)",
+                    label = "台74線 轉 國道1號南下 (高架招牌＋OSM分支＋Hotfix 3車道)",
                     onClick = {
                         SpatialGuidanceController.replayTrajectoryPoint(
                             context = context,
@@ -362,7 +429,23 @@ private fun CarGuideHomeScreen(
                 )
 
                 DebugPresetButton(
-                    label = "台中 大墩十一街無標籤路段 (嚴格降級隱藏車道/速限)",
+                    label = "市民大道 橋下平面防誤上高架 (平面分流招牌 280m)",
+                    onClick = {
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "280 公尺",
+                            text = "靠右走橋下平面側車道前往市民大道四段，切勿上高架橋",
+                            lat = 25.0451,
+                            lng = 121.5360,
+                            headingDeg = 90f,
+                            speedKmh = 42,
+                            accuracyMeters = 6f
+                        )
+                    }
+                )
+
+                DebugPresetButton(
+                    label = "台中 大墩十一街無標籤路段 (嚴格降級隱藏幾何/車道/速限)",
                     onClick = {
                         SpatialGuidanceController.replayTrajectoryPoint(
                             context = context,
@@ -394,7 +477,7 @@ private fun CarGuideHomeScreen(
                 )
 
                 DebugPresetButton(
-                    label = "異常通知格式測試 (驗證 5 秒收合＋展開無閃爍)",
+                    label = "異常通知格式測試 (5 秒保護窗安全降級)",
                     onClick = {
                         val parsed = NotificationParser.parse(
                             title = "系統同步中",
@@ -415,7 +498,7 @@ private fun CarGuideHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "即時解析與空間匹配狀態",
+                    text = "即時儀表板預覽",
                     color = palette.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
@@ -424,25 +507,160 @@ private fun CarGuideHomeScreen(
                 GuidanceOverlayCard(
                     uiState = uiState,
                     onToggleCollapse = { NavigationRuntime.stateHolder.toggleManualCollapse() },
-                    onCloseOverlay = { NavigationRuntime.stateHolder.onNavigationCleared() },
+                    onCloseOverlay = {
+                        SpatialGuidanceController.cancelSequenceSimulation()
+                        NavigationRuntime.stateHolder.onNavigationCleared()
+                    },
                     onVerticalDrag = {}
                 )
 
                 val event = uiState.activeEvent
                 if (event != null) {
-                    DiagnosticRow("目標路名", event.targetRoadName.ifBlank { "--" })
+                    DiagnosticRow("顯示模式", uiState.displayMode.name)
                     DiagnosticRow("OSM 匹配路段", diagnostics.matchedRoadName ?: "未匹配 / 已凍結")
                     DiagnosticRow("Hotfix 覆寫", diagnostics.hotfixId ?: "未命中")
                     DiagnosticRow("空間凍結狀態", diagnostics.spatialFrozenReason ?: "正常")
                     DiagnosticRow(
                         "嚴格降級驗證",
-                        "lanes=${event.lanes?.size ?: "null(隱藏)"}, limit=${event.osmSpeedLimitKmh ?: "null(隱藏)"}"
+                        "lanes=${event.lanes?.size ?: "null"}, limit=${event.osmSpeedLimitKmh ?: "null"}"
                     )
                     DiagnosticRow("路口分支幾何", "${event.junctionBranches?.size ?: 0} 條分支")
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+
+    if (showErrorDialog) {
+        HiddenErrorReportDialog(
+            reportText = CrashReportVault.readReport(context) ?: CrashReportVault.buildHealthySnapshot(context),
+            hasCrash = hasCrashReport,
+            onCopy = {
+                if (CrashReportVault.copyReportToClipboard(context)) {
+                    Toast.makeText(context, "已複製錯誤報告至剪貼簿", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onClear = {
+                CrashReportVault.clearReport(context)
+                hasCrashReport = false
+                Toast.makeText(context, "已清除錯誤紀錄", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showErrorDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun HiddenErrorReportDialog(
+    reportText: String,
+    hasCrash: Boolean,
+    onCopy: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalLiquidGlassPalette.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    palette = palette,
+                    shape = RoundedCornerShape(24.dp),
+                    isOverlay = true,
+                    elevation = 16.dp
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (hasCrash) "異常與閃退報告" else "系統診斷快照",
+                    color = palette.textPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.innerChipSurface)
+                        .glassClickable(onClick = onDismiss)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "關閉",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 300.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (palette.isDark) Color(0xFF0A101D) else Color(0xFFF1F5F9))
+                    .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = reportText,
+                    color = palette.textPrimary,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 15.sp
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.accentPrimary)
+                        .glassClickable(onClick = onCopy)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "一鍵複製報告",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (hasCrash) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.innerChipSurface)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                            .glassClickable(onClick = onClear)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "清除",
+                            color = palette.textSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
     }
 }

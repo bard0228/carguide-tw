@@ -95,7 +95,8 @@ data class GuidanceEvent(
     val isHotfixMatched: Boolean = false,
     val roadClassIsExpressway: Boolean = false,
     val roadPrefix: String = "",
-    val chainedManeuver: ManeuverType? = null
+    val chainedManeuver: ManeuverType? = null,
+    val vehicleHeadingDeg: Float = 0f
 ) {
     val urgencyTier: DistanceUrgencyTier
         get() = DistanceUrgencyTier.fromDistanceMeters(distanceMeters)

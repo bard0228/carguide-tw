@@ -116,4 +116,52 @@ class NavigationStateHolderTest {
         holder.evaluateStaleGrace(now)
         assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
     }
+
+    @Test
+    fun `urban roads auto-collapse above 400m and auto-expand at or below 400m`() {
+        val holder = NavigationStateHolder()
+
+        // 550m urban cruise -> COLLAPSED_PILL
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "550 公尺", text = "左轉進入公益路二段", timestampMs = 1_000L)
+        )
+        assertEquals(DisplayMode.COLLAPSED_PILL, holder.uiState.value.displayMode)
+
+        // 400m urban approach -> EXPANDED_OVERLAY
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "400 公尺", text = "左轉進入公益路二段", timestampMs = 2_000L)
+        )
+        assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
+
+        // Passed junction into next 900m urban straight leg -> auto-collapse back to COLLAPSED_PILL
+        holder.onParsedNotification(
+            NotificationParser.parse(title = "900 公尺", text = "右轉進入文心路一段", timestampMs = 3_000L)
+        )
+        assertEquals(DisplayMode.COLLAPSED_PILL, holder.uiState.value.displayMode)
+    }
+
+    @Test
+    fun `expressways auto-collapse above 1200m and auto-expand at or below 1200m`() {
+        val holder = NavigationStateHolder()
+
+        // 1.5km expressway cruise -> COLLAPSED_PILL
+        holder.onParsedNotification(
+            NotificationParser.parse(
+                title = "1.5 公里",
+                text = "靠右行駛出口匝道，前往國道1號南下",
+                timestampMs = 1_000L
+            )
+        )
+        assertEquals(DisplayMode.COLLAPSED_PILL, holder.uiState.value.displayMode)
+
+        // 1.2km expressway approach -> EXPANDED_OVERLAY
+        holder.onParsedNotification(
+            NotificationParser.parse(
+                title = "1.2 公里",
+                text = "靠右行駛出口匝道，前往國道1號南下",
+                timestampMs = 2_000L
+            )
+        )
+        assertEquals(DisplayMode.EXPANDED_OVERLAY, holder.uiState.value.displayMode)
+    }
 }

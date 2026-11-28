@@ -427,6 +427,17 @@ private fun ExpandedGuidanceCard(
             }
         }
 
+        // Hybrid Dual-Track Simulated Junction Preview (Track A: Elevated/Surface signboard + Track B: OSM branch Canvas)
+        if (event.elevationIntent != RoadElevationIntent.UNKNOWN ||
+            (event.junctionBranches?.size ?: 0) >= 2
+        ) {
+            Spacer(modifier = Modifier.height(10.dp))
+            SimulatedJunctionPreview(
+                event = event,
+                urgencyColor = urgencyColor
+            )
+        }
+
         // Verified OSM / Hotfix Lane Guidance Strip (Strictly hidden when event.lanes == null)
         event.lanes?.takeIf { it.isNotEmpty() }?.let { lanes ->
             Spacer(modifier = Modifier.height(10.dp))

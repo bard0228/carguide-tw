@@ -13,16 +13,31 @@ import tw.carguide.core.model.ThemeMode
 /**
  * Pure, testable state machine holding the current navigation guidance state.
  *
- * Implements the Spec resilience policy:
- * - When a malformed Google Maps notification arrives, preserves the previous valid state
- *   for up to [STALE_GRACE_PERIOD_MS] (5 seconds) before safely falling back to [DisplayMode.COLLAPSED_PILL].
- * - Resets manual collapse when advancing to a new junction (`targetRoadName` changes).
+ * Implements the Spec state machine & resilience policy:
+ * - No navigation -> [DisplayMode.HIDDEN]
+ * - Cruise (`distanceMeters > threshold` and `!isHotfixMatched`) -> auto-collapse to [DisplayMode.COLLAPSED_PILL]
+ *   (urban threshold = 400m, expressway/freeway threshold = 1200m)
+ * - Approach / Alert (`distanceMeters <= threshold` or `isHotfixMatched`) -> auto-expand to [DisplayMode.EXPANDED_OVERLAY]
+ * - Manual collapse/expand override persists for the current junction and resets cleanly upon advancing to a new junction.
+ * - Malformed Google Maps notifications preserve the previous valid state for up to [STALE_GRACE_PERIOD_MS] (5s)
+ *   before degrading once to [DisplayMode.COLLAPSED_PILL] without fighting subsequent user manual expansion.
  */
 class NavigationStateHolder(
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
     companion object {
         const val STALE_GRACE_PERIOD_MS = 5_000L
+        const val URBAN_EXPAND_THRESHOLD_METERS = 400
+        const val EXPRESSWAY_EXPAND_THRESHOLD_METERS = 1200
+
+        fun expandThresholdMeters(event: GuidanceEvent): Int =
+            if (event.roadClassIsExpressway) EXPRESSWAY_EXPAND_THRESHOLD_METERS else URBAN_EXPAND_THRESHOLD_METERS
+
+        fun shouldAutoExpand(event: GuidanceEvent): Boolean {
+            if (event.isHotfixMatched) return true
+            if (event.distanceMeters <= 0) return true
+            return event.distanceMeters <= expandThresholdMeters(event)
+        }
     }
 
     private val _uiState = MutableStateFlow(NavigationUiState())
@@ -30,6 +45,8 @@ class NavigationStateHolder(
 
     private var lastValidEventTimestampMs: Long = 0L
     private var staleFallbackApplied: Boolean = false
+    private var manualOverrideMode: DisplayMode? = null
+    private var lastWasAlertZone: Boolean = false
 
     fun setListenerConnected(connected: Boolean) {
         _uiState.update { it.copy(isListenerConnected = connected) }
@@ -54,14 +71,13 @@ class NavigationStateHolder(
         _uiState.update { state ->
             if (!state.isNavigating) return@update state
             val currentlyCollapsed = state.displayMode == DisplayMode.COLLAPSED_PILL
-            val nextCollapsed = !currentlyCollapsed
-            val nextMode = if (nextCollapsed) DisplayMode.COLLAPSED_PILL else DisplayMode.EXPANDED_OVERLAY
-            if (!nextCollapsed) {
-                // User explicitly expanded; do not let stale ticker yank it back.
+            val nextMode = if (currentlyCollapsed) DisplayMode.EXPANDED_OVERLAY else DisplayMode.COLLAPSED_PILL
+            manualOverrideMode = nextMode
+            if (nextMode == DisplayMode.EXPANDED_OVERLAY) {
                 staleFallbackApplied = true
             }
             state.copy(
-                isManuallyCollapsed = nextCollapsed,
+                isManuallyCollapsed = nextMode == DisplayMode.COLLAPSED_PILL,
                 displayMode = nextMode
             )
         }
@@ -85,7 +101,11 @@ class NavigationStateHolder(
      */
     fun onEnrichedGuidanceEvent(event: GuidanceEvent, parsed: ParsedNotification? = null) {
         val now = if (event.timestampMs > 0L) event.timestampMs else clockMs()
-        applyValidGuidanceEvent(event = event, parsed = parsed ?: _uiState.value.lastParsedNotification, nowMs = now)
+        applyValidGuidanceEvent(
+            event = event,
+            parsed = parsed ?: _uiState.value.lastParsedNotification,
+            nowMs = now
+        )
     }
 
     private fun applyValidGuidanceEvent(
@@ -95,20 +115,27 @@ class NavigationStateHolder(
     ) {
         lastValidEventTimestampMs = nowMs
         staleFallbackApplied = false
+
+        val inAlertZone = shouldAutoExpand(event)
+
         _uiState.update { prev ->
             val isNewJunction = prev.activeEvent != null &&
                 prev.activeEvent!!.targetRoadName.isNotBlank() &&
                 prev.activeEvent!!.targetRoadName != event.targetRoadName
-            val keepManualCollapse = prev.isManuallyCollapsed && !isNewJunction
-            val nextMode = if (keepManualCollapse) {
-                DisplayMode.COLLAPSED_PILL
-            } else {
-                DisplayMode.EXPANDED_OVERLAY
+
+            val crossedZoneBoundary = prev.activeEvent != null && lastWasAlertZone != inAlertZone
+            if (isNewJunction || crossedZoneBoundary) {
+                manualOverrideMode = null
             }
+            lastWasAlertZone = inAlertZone
+
+            val autoMode = if (inAlertZone) DisplayMode.EXPANDED_OVERLAY else DisplayMode.COLLAPSED_PILL
+            val resolvedMode = manualOverrideMode ?: autoMode
+
             prev.copy(
                 isNavigating = true,
-                displayMode = nextMode,
-                isManuallyCollapsed = keepManualCollapse,
+                displayMode = resolvedMode,
+                isManuallyCollapsed = manualOverrideMode == DisplayMode.COLLAPSED_PILL,
                 isStaleFallback = false,
                 activeEvent = event,
                 lastParsedNotification = parsed
@@ -127,6 +154,7 @@ class NavigationStateHolder(
         val elapsed = nowMs - lastValidEventTimestampMs
         if (elapsed >= STALE_GRACE_PERIOD_MS && current.lastParsedNotification?.isValid == false) {
             staleFallbackApplied = true
+            manualOverrideMode = null
             _uiState.update {
                 it.copy(
                     displayMode = DisplayMode.COLLAPSED_PILL,
@@ -144,6 +172,8 @@ class NavigationStateHolder(
     fun onNavigationCleared() {
         lastValidEventTimestampMs = 0L
         staleFallbackApplied = false
+        manualOverrideMode = null
+        lastWasAlertZone = false
         _uiState.update {
             it.copy(
                 isNavigating = false,
@@ -175,6 +205,7 @@ class NavigationStateHolder(
             }
         } else if (!staleFallbackApplied) {
             staleFallbackApplied = true
+            manualOverrideMode = null
             _uiState.update {
                 it.copy(
                     displayMode = DisplayMode.COLLAPSED_PILL,

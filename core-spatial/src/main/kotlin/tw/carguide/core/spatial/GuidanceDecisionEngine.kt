@@ -93,7 +93,8 @@ class GuidanceDecisionEngine(
                     (spatialMatch?.segment?.isExpresswayClass == true) ||
                     hotfix.triggerRadiusMeters >= 800,
                 roadPrefix = notification.roadPrefix,
-                chainedManeuver = notification.chainedManeuver
+                chainedManeuver = notification.chainedManeuver,
+                vehicleHeadingDeg = gps.headingDeg
             )
             return DecisionResult(
                 event = event,
@@ -132,7 +133,8 @@ class GuidanceDecisionEngine(
             roadClassIsExpressway = notification.roadClassIsExpressway ||
                 (spatialMatch?.segment?.isExpresswayClass == true),
             roadPrefix = notification.roadPrefix,
-            chainedManeuver = notification.chainedManeuver
+            chainedManeuver = notification.chainedManeuver,
+            vehicleHeadingDeg = gps.headingDeg
         )
 
         return DecisionResult(
