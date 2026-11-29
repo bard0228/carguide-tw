@@ -141,12 +141,19 @@ class AndroidSqliteRoadDataSource(
         private fun hasCompatibleSchema(dbFile: File): Boolean {
             return runCatching {
                 SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    db.rawQuery(
+                    val schemaOk = db.rawQuery(
                         "SELECT value FROM db_metadata WHERE key = 'schema_version' LIMIT 1",
                         null
                     ).use { cursor ->
                         cursor.moveToFirst() && cursor.getString(0) == REQUIRED_SCHEMA_VERSION
                     }
+                    val sourceOk = db.rawQuery(
+                        "SELECT value FROM db_metadata WHERE key = 'source_file' LIMIT 1",
+                        null
+                    ).use { cursor ->
+                        cursor.moveToFirst() && cursor.getString(0) == "taiwan-latest.osm.pbf"
+                    }
+                    schemaOk && sourceOk
                 }
             }.getOrDefault(false)
         }

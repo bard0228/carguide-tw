@@ -437,6 +437,65 @@ private fun CarGuideHomeScreen(
                         )
                     }
                 }
+
+                // Option B: Conservative lane inference when OSM has `lanes` count but lacks `turn:lanes`
+                val laneInferenceEnabled by SpatialGuidanceController.laneCountInferenceEnabled.collectAsStateWithLifecycle()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.innerChipSurface)
+                        .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = "缺車道線時依總車道數推估",
+                            color = palette.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (laneInferenceEnabled) {
+                                "已知 OSM 總車道數時輔助高亮左／右車道"
+                            } else {
+                                "嚴格模式：僅顯示 OSM 完整標註之車道線"
+                            },
+                            color = if (laneInferenceEnabled) palette.statusReadyContent else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (laneInferenceEnabled) palette.elevatedBadgeBg else palette.glassSurfaceTop)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
+                            .glassClickable {
+                                SpatialGuidanceController.setLaneCountInferenceEnabled(
+                                    context,
+                                    !laneInferenceEnabled
+                                )
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (laneInferenceEnabled) "已開啟" else "已關閉",
+                            color = if (laneInferenceEnabled) Color.White else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             // Ticket #6: Windshield HUD Mode (manual one-tap entry, zero gyroscope auto-switching)

@@ -224,4 +224,7 @@ class NavigationStateHolder(
  */
 object NavigationRuntime {
     val stateHolder: NavigationStateHolder = NavigationStateHolder()
+
+    @Volatile
+    var onLiveParsedNotification: ((ParsedNotification) -> Unit)? = null
 }

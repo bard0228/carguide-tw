@@ -99,6 +99,43 @@ object TurnLanesParser {
         ManeuverType.STRAIGHT -> ManeuverType.STRAIGHT in allowed
         ManeuverType.UNKNOWN -> false
     }
+
+    /**
+     * Option B fallback: when OSM provides a known directional `lanes` count (2..6)
+     * but lacks `turn:lanes`, conservatively highlights the legal edge lane(s) for the maneuver.
+     * Caller MUST mark `GuidanceEvent.isLaneInferredFromCount = true`.
+     */
+    fun inferFromLaneCount(
+        laneCount: Int?,
+        targetManeuver: ManeuverType
+    ): List<LaneSlot>? {
+        if (laneCount == null || laneCount !in 2..6) return null
+        if (targetManeuver == ManeuverType.UNKNOWN) return null
+
+        return (0 until laneCount).map { idx ->
+            val isRecommended = when (targetManeuver) {
+                ManeuverType.LEFT,
+                ManeuverType.SLIGHT_LEFT,
+                ManeuverType.EXIT_LEFT,
+                ManeuverType.MERGE_LEFT,
+                ManeuverType.U_TURN -> idx == 0
+
+                ManeuverType.RIGHT,
+                ManeuverType.SLIGHT_RIGHT,
+                ManeuverType.EXIT_RIGHT,
+                ManeuverType.MERGE_RIGHT -> idx == laneCount - 1
+
+                ManeuverType.STRAIGHT -> if (laneCount >= 3) idx in 1 until (laneCount - 1) else true
+                ManeuverType.UNKNOWN -> false
+            }
+            val dir = if (isRecommended) targetManeuver else ManeuverType.STRAIGHT
+            LaneSlot(
+                index = idx,
+                allowedDirections = setOf(dir),
+                isRecommended = isRecommended
+            )
+        }
+    }
 }
 
 /**

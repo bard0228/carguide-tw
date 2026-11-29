@@ -473,9 +473,18 @@ private fun ExpandedGuidanceCard(
             )
         }
 
-        // Verified OSM / Hotfix Lane Guidance Strip (Strictly hidden when event.lanes == null)
+        // Verified OSM / Hotfix / Option-B Lane Guidance Strip (Strictly hidden when event.lanes == null)
         event.lanes?.takeIf { it.isNotEmpty() }?.let { lanes ->
             Spacer(modifier = Modifier.height(10.dp))
+            if (event.isLaneInferredFromCount) {
+                Text(
+                    text = "依 OSM 總車道數推估",
+                    color = palette.textMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
+            }
             LaneGuidanceStrip(lanes = lanes)
         }
 

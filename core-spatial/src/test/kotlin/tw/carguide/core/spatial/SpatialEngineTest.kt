@@ -28,7 +28,12 @@ class SpatialEngineTest {
 
     @Before
     fun setUp() {
-        val dbFile = locateAssetFile("taiwan_roads.sqlite")
+        val dbUrl = javaClass.classLoader?.getResource("taichung_test.sqlite")
+        val dbFile = if (dbUrl != null && dbUrl.protocol == "file") {
+            File(dbUrl.toURI())
+        } else {
+            locateAssetFile("taiwan_roads.sqlite")
+        }
         val hotfixFile = locateAssetFile("hotfix_interchanges.json")
 
         connection = DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}")
@@ -197,6 +202,24 @@ class SpatialEngineTest {
         assertEquals(2301L, result.diagnostics.matchedWayId)
         assertNull(result.event.lanes)
         assertNull(result.event.osmSpeedLimitKmh)
+    }
+
+    @Test
+    fun `Option B infers edge lane from known OSM lanes count only when allowLaneCountInference is enabled`() {
+        val inferredRight = TurnLanesParser.inferFromLaneCount(3, ManeuverType.RIGHT)
+        assertNotNull(inferredRight)
+        assertEquals(3, inferredRight!!.size)
+        assertFalse(inferredRight[0].isRecommended)
+        assertFalse(inferredRight[1].isRecommended)
+        assertTrue(inferredRight[2].isRecommended)
+
+        val inferredLeft = TurnLanesParser.inferFromLaneCount(4, ManeuverType.LEFT)
+        assertNotNull(inferredLeft)
+        assertEquals(4, inferredLeft!!.size)
+        assertTrue(inferredLeft[0].isRecommended)
+        assertFalse(inferredLeft[3].isRecommended)
+
+        assertNull(TurnLanesParser.inferFromLaneCount(null, ManeuverType.LEFT))
     }
 
     @Test

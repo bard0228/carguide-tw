@@ -98,11 +98,28 @@ def parse_is_bridge(tags: Dict[str, str]) -> int:
     return 1 if bridge and bridge not in ("no", "false", "0") else 0
 
 
+ARTERIAL_HIGHWAYS = frozenset(
+    {
+        "motorway",
+        "motorway_link",
+        "trunk",
+        "trunk_link",
+        "primary",
+        "primary_link",
+        "secondary",
+        "secondary_link",
+        "tertiary",
+        "tertiary_link",
+    }
+)
+
+
 class OsmRoadExtractor(osmium.SimpleHandler):
     """Single-pass extractor using pyosmium location cache (flex_mem)."""
 
-    def __init__(self) -> None:
+    def __init__(self, skip_untagged_minor: bool = False) -> None:
         super().__init__()
+        self.skip_untagged_minor = skip_untagged_minor
         self.ways: List[dict] = []
         self.node_coords: Dict[int, Tuple[float, float]] = {}
         # node_id -> list of (way_id, outgoing_bearing_deg, is_elevated, road_class, road_name)
@@ -113,6 +130,22 @@ class OsmRoadExtractor(osmium.SimpleHandler):
         highway = tags.get("highway", "").strip().lower()
         if highway not in DRIVABLE_HIGHWAYS:
             return
+        if self.skip_untagged_minor and highway not in ARTERIAL_HIGHWAYS:
+            has_useful_tag = any(
+                k in tags
+                for k in (
+                    "lanes",
+                    "lanes:forward",
+                    "lanes:backward",
+                    "turn:lanes",
+                    "turn:lanes:forward",
+                    "turn:lanes:backward",
+                    "maxspeed",
+                    "bridge",
+                )
+            )
+            if not has_useful_tag:
+                return
 
         coords: List[Tuple[int, float, float]] = []
         for n in w.nodes:
@@ -252,11 +285,15 @@ def init_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def build_sqlite(input_path: Path, output_path: Path) -> dict:
+def build_sqlite(
+    input_path: Path,
+    output_path: Path,
+    skip_untagged_minor: bool = False,
+) -> dict:
     if not input_path.exists():
         raise FileNotFoundError(f"OSM input file not found: {input_path}")
 
-    extractor = OsmRoadExtractor()
+    extractor = OsmRoadExtractor(skip_untagged_minor=skip_untagged_minor)
     extractor.apply_file(str(input_path), locations=True, idx="flex_mem")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -395,8 +432,17 @@ def main() -> None:
         default="taiwan_roads.sqlite",
         help="Output SQLite file path (default: taiwan_roads.sqlite)",
     )
+    parser.add_argument(
+        "--skip-untagged-minor",
+        action="store_true",
+        help="Keep all highways/arterials plus minor streets with lane/speed/bridge tags; skip untagged alleys",
+    )
     args = parser.parse_args()
-    stats = build_sqlite(Path(args.input), Path(args.output))
+    stats = build_sqlite(
+        Path(args.input),
+        Path(args.output),
+        skip_untagged_minor=args.skip_untagged_minor,
+    )
     print(
         f"Built {args.output}: {stats['ways']} ways, {stats['segments']} segments, "
         f"{stats['junction_branches']} junction branches ({stats['output_bytes']} bytes)"

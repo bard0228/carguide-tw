@@ -30,7 +30,8 @@ class GuidanceDecisionEngine(
     fun evaluate(
         notification: ParsedNotification,
         gps: GpsSample?,
-        nowMs: Long = notification.timestampMs
+        nowMs: Long = notification.timestampMs,
+        allowLaneCountInference: Boolean = false
     ): DecisionResult {
         val currentSpeed = gps?.speedKmh?.coerceAtLeast(0) ?: 0
 
@@ -108,11 +109,24 @@ class GuidanceDecisionEngine(
             )
         }
 
-        // Rule 3: Offline OSM Spatial Match + LaneSanityGuard + Strict Fallback
+        // Rule 3: Offline OSM Spatial Match + LaneSanityGuard + Optional Option-B Lane Count Inference
         val (osmLanes, sanityRejected) = TurnLanesParser.parseAndRecommend(
             rawTurnLanes = spatialMatch?.rawTurnLanesForDirection,
             targetManeuver = notification.maneuver
         )
+        val inferredLanes = if (osmLanes == null && !sanityRejected && allowLaneCountInference && spatialMatch != null) {
+            val seg = spatialMatch.segment
+            val directionalCount = if (spatialMatch.isTravellingForward) {
+                seg.lanesForward ?: seg.lanes?.let { if (seg.oneway != 0) it else (it / 2).coerceAtLeast(1) }
+            } else {
+                seg.lanesBackward ?: seg.lanes?.let { if (seg.oneway == -1) it else (it / 2).coerceAtLeast(1) }
+            }
+            TurnLanesParser.inferFromLaneCount(directionalCount, notification.maneuver)
+        } else {
+            null
+        }
+        val finalLanes = osmLanes ?: inferredLanes
+        val isInferred = osmLanes == null && inferredLanes != null
 
         val resolvedElevation = resolveElevationIntent(
             notificationIntent = notification.elevationIntent,
@@ -126,7 +140,7 @@ class GuidanceDecisionEngine(
             distanceMeters = notification.distanceMeters,
             maneuver = notification.maneuver,
             elevationIntent = resolvedElevation,
-            lanes = osmLanes, // Strictly null when OSM lacks turn:lanes or SanityGuard rejects
+            lanes = finalLanes,
             junctionBranches = spatialMatch?.upcomingBranches?.takeIf { it.isNotEmpty() },
             currentSpeedKmh = currentSpeed,
             osmSpeedLimitKmh = spatialMatch?.segment?.maxspeedKmh, // Strictly null when OSM lacks maxspeed
@@ -135,7 +149,8 @@ class GuidanceDecisionEngine(
                 (spatialMatch?.segment?.isExpresswayClass == true),
             roadPrefix = notification.roadPrefix,
             chainedManeuver = notification.chainedManeuver,
-            vehicleHeadingDeg = gps.headingDeg
+            vehicleHeadingDeg = gps.headingDeg,
+            isLaneInferredFromCount = isInferred
         )
 
         return DecisionResult(
@@ -144,7 +159,7 @@ class GuidanceDecisionEngine(
                 matchedWayId = spatialMatch?.segment?.wayId,
                 matchedRoadName = spatialMatch?.segment?.name,
                 sanityGuardRejected = sanityRejected,
-                matchedLanes = osmLanes
+                matchedLanes = finalLanes
             )
         )
     }

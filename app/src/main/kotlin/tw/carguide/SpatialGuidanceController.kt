@@ -1,6 +1,15 @@
 package tw.carguide
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -9,8 +18,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tw.carguide.core.model.ParsedNotification
 import tw.carguide.core.parser.NavigationRuntime
 import tw.carguide.core.parser.NotificationParser
 import tw.carguide.core.spatial.AndroidSqliteRoadDataSource
@@ -23,6 +34,7 @@ import tw.carguide.feature.audio.NavigationTtsManager
 import tw.carguide.feature.auto.CoolwalkCompatibilityMode
 import tw.carguide.feature.auto.CoolwalkRuntimeConfig
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Process-level coordinator bridging `:core-spatial` (`taiwan_roads.sqlite` +
@@ -37,6 +49,7 @@ object SpatialGuidanceController {
     private const val KEY_COOLWALK_ENABLED = "coolwalk_enabled"
     private const val KEY_COOLWALK_COMPAT_MODE = "coolwalk_compat_mode"
     private const val KEY_AUTO_OVERLAY_MAPS = "auto_overlay_on_maps"
+    private const val KEY_LANE_INFERENCE = "lane_count_inference_enabled"
 
     private var dataSource: AndroidSqliteRoadDataSource? = null
     private var hotfixRepo: HotfixInterchangeRepository? = null
@@ -47,6 +60,45 @@ object SpatialGuidanceController {
     private val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var simulationJob: Job? = null
     private var ttsObserverJob: Job? = null
+    private var liveEvalJob: Job? = null
+
+    @Volatile
+    private var latestGpsSample: GpsSample? = null
+
+    @Volatile
+    private var latestLiveNotification: ParsedNotification? = null
+
+    @Volatile
+    private var isGpsListening: Boolean = false
+
+    private var locationManager: LocationManager? = null
+
+    private val gpsListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            val speedKmh = if (location.hasSpeed()) {
+                (location.speed * 3.6f).roundToInt().coerceAtLeast(0)
+            } else {
+                0
+            }
+            val heading = if (location.hasBearing()) location.bearing else (latestGpsSample?.headingDeg ?: 0f)
+            val acc = if (location.hasAccuracy()) location.accuracy else 20f
+            latestGpsSample = GpsSample(
+                lat = location.latitude,
+                lng = location.longitude,
+                headingDeg = heading,
+                speedKmh = speedKmh,
+                accuracyMeters = acc,
+                timestampMs = System.currentTimeMillis()
+            )
+            val liveNotif = latestLiveNotification
+            if (liveNotif != null && liveNotif.isValid) {
+                evaluateLiveAsync(liveNotif)
+            }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+    }
 
     private val _lastDiagnostics = MutableStateFlow(DecisionDiagnostics())
     val lastDiagnostics: StateFlow<DecisionDiagnostics> = _lastDiagnostics.asStateFlow()
@@ -68,6 +120,9 @@ object SpatialGuidanceController {
 
     private val _autoOverlayOnMaps = MutableStateFlow(false)
     val autoOverlayOnMaps: StateFlow<Boolean> = _autoOverlayOnMaps.asStateFlow()
+
+    private val _laneCountInferenceEnabled = MutableStateFlow(true)
+    val laneCountInferenceEnabled: StateFlow<Boolean> = _laneCountInferenceEnabled.asStateFlow()
 
     @Synchronized
     fun ensureInitialized(context: Context) {
@@ -94,10 +149,12 @@ object SpatialGuidanceController {
                 )
             }.getOrDefault(CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC)
             val savedAutoOverlay = prefs.getBoolean(KEY_AUTO_OVERLAY_MAPS, false)
+            val savedLaneInference = prefs.getBoolean(KEY_LANE_INFERENCE, true)
 
             dataSource = ds
             hotfixRepo = repo
             hotfixFile = file
+            locationManager = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             _hotfixCount.value = repo.getAll().size
             engine = GuidanceDecisionEngine(
                 spatialMatcher = SpatialMatcher(ds),
@@ -112,17 +169,21 @@ object SpatialGuidanceController {
             _ttsEnabled.value = savedTts
             _voiceProfile.value = savedVoice
             _autoOverlayOnMaps.value = savedAutoOverlay
+            _laneCountInferenceEnabled.value = savedLaneInference
             CoolwalkRuntimeConfig.setEnabled(savedCoolwalkEnabled)
             CoolwalkRuntimeConfig.setCompatibilityMode(savedCompatMode)
             MapsForegroundWatcher.setWatching(appCtx, savedAutoOverlay)
-            startTtsStateObserver(manager)
+            NavigationRuntime.onLiveParsedNotification = { parsed ->
+                onLiveNotificationReceived(appCtx, parsed)
+            }
+            startTtsStateObserver(appCtx, manager)
         }.onFailure { err ->
             CrashReportVault.recordHandledError("SpatialGuidanceController.ensureInitialized", err)
             throw err
         }
     }
 
-    private fun startTtsStateObserver(manager: NavigationTtsManager) {
+    private fun startTtsStateObserver(appCtx: Context, manager: NavigationTtsManager) {
         if (ttsObserverJob != null) return
         controllerScope.launch {
             manager.lastSpokenText.collectLatest { spoken ->
@@ -133,11 +194,85 @@ object SpatialGuidanceController {
             NavigationRuntime.stateHolder.uiState.collectLatest { state ->
                 val event = state.activeEvent
                 if (state.isNavigating && event != null) {
+                    startLiveGpsIfNeeded(appCtx)
                     manager.onGuidanceEvent(event)
                 } else {
+                    latestLiveNotification = null
+                    stopLiveGpsIfNeeded()
                     manager.onNavigationCleared()
                 }
             }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startLiveGpsIfNeeded(appCtx: Context) {
+        if (isGpsListening) return
+        val fineGranted = ContextCompat.checkSelfPermission(
+            appCtx,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!fineGranted) return
+        val lm = locationManager ?: return
+        runCatching {
+            val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            if (last != null && latestGpsSample == null) {
+                val speedKmh = if (last.hasSpeed()) (last.speed * 3.6f).roundToInt().coerceAtLeast(0) else 0
+                latestGpsSample = GpsSample(
+                    lat = last.latitude,
+                    lng = last.longitude,
+                    headingDeg = if (last.hasBearing()) last.bearing else 0f,
+                    speedKmh = speedKmh,
+                    accuracyMeters = if (last.hasAccuracy()) last.accuracy else 20f,
+                    timestampMs = last.time
+                )
+            }
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER,
+                    1_000L,
+                    1f,
+                    gpsListener,
+                    Looper.getMainLooper()
+                )
+                isGpsListening = true
+            }
+        }
+    }
+
+    private fun stopLiveGpsIfNeeded() {
+        if (!isGpsListening) return
+        runCatching { locationManager?.removeUpdates(gpsListener) }
+        isGpsListening = false
+    }
+
+    private fun onLiveNotificationReceived(appCtx: Context, parsed: ParsedNotification) {
+        if (!parsed.isValid) {
+            NavigationRuntime.stateHolder.onParsedNotification(parsed)
+            return
+        }
+        latestLiveNotification = parsed
+        startLiveGpsIfNeeded(appCtx)
+        evaluateLiveAsync(parsed)
+    }
+
+    private fun evaluateLiveAsync(parsed: ParsedNotification) {
+        val currentEngine = engine ?: return
+        val infer = _laneCountInferenceEnabled.value
+        val gps = latestGpsSample
+        val now = System.currentTimeMillis()
+        liveEvalJob?.cancel()
+        liveEvalJob = controllerScope.launch {
+            val decision = withContext(Dispatchers.IO) {
+                currentEngine.evaluate(
+                    notification = parsed,
+                    gps = gps,
+                    nowMs = now,
+                    allowLaneCountInference = infer
+                )
+            }
+            _lastDiagnostics.value = decision.diagnostics
+            NavigationRuntime.stateHolder.onEnrichedGuidanceEvent(decision.event, parsed)
         }
     }
 
@@ -149,6 +284,16 @@ object SpatialGuidanceController {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AUTO_OVERLAY_MAPS, enabled)
+            .apply()
+    }
+
+    fun setLaneCountInferenceEnabled(context: Context, enabled: Boolean) {
+        ensureInitialized(context)
+        _laneCountInferenceEnabled.value = enabled
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_LANE_INFERENCE, enabled)
             .apply()
     }
 
@@ -344,7 +489,12 @@ object SpatialGuidanceController {
                 accuracyMeters = accuracyMeters,
                 timestampMs = now
             )
-            val decision = engine!!.evaluate(parsed, gps, nowMs = now)
+            val decision = engine!!.evaluate(
+                notification = parsed,
+                gps = gps,
+                nowMs = now,
+                allowLaneCountInference = _laneCountInferenceEnabled.value
+            )
             _lastDiagnostics.value = decision.diagnostics
             NavigationRuntime.stateHolder.onEnrichedGuidanceEvent(decision.event, parsed)
         }.onFailure { err ->

@@ -12,8 +12,8 @@ android {
         applicationId = "tw.carguide"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.6.5-navauto"
+        versionCode = 12
+        versionName = "0.7.0-fulltaiwan"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

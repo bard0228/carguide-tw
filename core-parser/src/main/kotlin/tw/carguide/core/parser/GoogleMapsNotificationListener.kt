@@ -79,7 +79,12 @@ class GoogleMapsNotificationListener : NotificationListenerService() {
             iconClassifiedManeuver = iconManeuver,
             timestampMs = System.currentTimeMillis()
         )
-        NavigationRuntime.stateHolder.onParsedNotification(parsed)
+        val hook = NavigationRuntime.onLiveParsedNotification
+        if (hook != null) {
+            hook.invoke(parsed)
+        } else {
+            NavigationRuntime.stateHolder.onParsedNotification(parsed)
+        }
     }
 
     @Suppress("DEPRECATION")
