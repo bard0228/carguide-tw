@@ -1041,8 +1041,8 @@ private fun CarGuideHomeScreen(
                             context = context,
                             title = "900 公尺",
                             text = "靠右行駛出口匝道，前往國道1號南下，接著靠左行駛",
-                            lat = 24.1912,
-                            lng = 120.6480,
+                            lat = 24.20114,
+                            lng = 120.69350,
                             headingDeg = 270f,
                             speedKmh = 78,
                             accuracyMeters = 8f

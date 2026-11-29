@@ -110,21 +110,42 @@ class HotfixInterchangeRepository(
         fun loadOrSeedOnAndroid(context: Context): Pair<HotfixInterchangeRepository, File> {
             val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
             val editableFile = File(baseDir, DEFAULT_FILE_NAME)
+            val assetText = runCatching {
+                context.assets.open(DEFAULT_FILE_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }.getOrNull()
+
             if (!editableFile.exists()) {
+                if (!assetText.isNullOrBlank()) {
+                    runCatching { editableFile.writeText(assetText, Charsets.UTF_8) }
+                }
+            } else if (!assetText.isNullOrBlank()) {
                 runCatching {
-                    context.assets.open(DEFAULT_FILE_NAME).use { input ->
-                        editableFile.outputStream().use { output ->
-                            input.copyTo(output)
+                    val existingArr = JSONArray(editableFile.readText(Charsets.UTF_8))
+                    val assetArr = JSONArray(assetText)
+                    val existingIds = HashSet<String>(existingArr.length())
+                    for (i in 0 until existingArr.length()) {
+                        existingIds.add(existingArr.getJSONObject(i).optString("id"))
+                    }
+                    var added = false
+                    for (i in 0 until assetArr.length()) {
+                        val obj = assetArr.getJSONObject(i)
+                        if (obj.optString("id") !in existingIds) {
+                            existingArr.put(obj)
+                            added = true
                         }
+                    }
+                    if (added) {
+                        editableFile.writeText(existingArr.toString(2), Charsets.UTF_8)
                     }
                 }
             }
+
             val repo = HotfixInterchangeRepository()
             val text = runCatching {
                 if (editableFile.exists()) {
                     editableFile.readText(Charsets.UTF_8)
                 } else {
-                    context.assets.open(DEFAULT_FILE_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    assetText
                 }
             }.getOrNull()
 

@@ -12,8 +12,8 @@ android {
         applicationId = "tw.carguide"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.8.2-stickypreview"
+        versionCode = 21
+        versionName = "0.8.3-yforkdemo"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

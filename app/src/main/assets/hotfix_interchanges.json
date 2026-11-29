@@ -14,6 +14,20 @@
     "ttsOverride": "前方一公里準備靠最右側車道，切入國道一號南下匝道"
   },
   {
+    "id": "tw-74-yfork-demo",
+    "name": "台74線轉國道1號南下 (Y型實景分支)",
+    "lat": 24.20114,
+    "lng": 120.69350,
+    "headingDeg": 270,
+    "headingToleranceDeg": 35,
+    "triggerRadiusMeters": 800,
+    "requiredKeyword": "國道1號",
+    "elevationIntent": "ELEVATED_RAMP",
+    "totalLanes": 3,
+    "recommendedLaneIndices": [2],
+    "ttsOverride": "前方一公里準備靠最右側車道，切入國道一號南下匝道"
+  },
+  {
     "id": "tw-xinsheng-bridge-north",
     "name": "中山北路轉新生高架北上",
     "lat": 25.0725,
