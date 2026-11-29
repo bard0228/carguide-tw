@@ -245,44 +245,49 @@ private fun OsmJunctionGeometryCanvas(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val center = Offset(w * 0.50f, h * 0.54f)
-        val armRadius = minOf(w * 0.40f, h * 0.44f)
+        val center = Offset(w * 0.50f, h * 0.58f)
+        val edgeExtendRadius = kotlin.math.hypot(w, h)
+        val trajectoryReach = minOf(w * 0.42f, h * 0.48f)
 
         val roadFill = if (isDark) Color(0xFF334155) else Color(0xFF94A3B8)
         val elevatedEdge = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.55f) else Color(0xFF0284C7).copy(alpha = 0.55f)
         val normalEdge = if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1)
 
-        // Draw incoming approach leg from bottom center (180 deg relative to heading-up)
-        val approachStart = Offset(center.x, h * 0.94f)
+        // Draw incoming approach leg flush to bottom card edge (no rounded end cap)
+        val approachStart = Offset(center.x, h + 2f)
         drawLine(
             color = normalEdge,
             start = approachStart,
             end = center,
-            strokeWidth = 19.dp.toPx(),
-            cap = StrokeCap.Round
+            strokeWidth = 20.dp.toPx(),
+            cap = StrokeCap.Butt
         )
         drawLine(
             color = roadFill,
             start = approachStart,
             end = center,
             strokeWidth = 15.dp.toPx(),
-            cap = StrokeCap.Round
+            cap = StrokeCap.Butt
         )
 
-        // Draw every real OSM branch rotated relative to vehicleHeadingDeg (0 deg = straight up)
-        var selectedBranch: JunctionBranch? = null
+        // Filter non-incoming branches and compute visual angles (spread narrow Y-forks for readability)
+        val outgoing = branches.mapNotNull { branch ->
+            val relDeg = normalizeRelativeAngleDeg(branch.bearingDegrees - vehicleHeadingDeg)
+            if (abs(abs(relDeg) - 180f) < 25f) null else branch to relDeg
+        }.sortedBy { it.second }
+
+        val visualAngles = spreadNarrowForkAngles(outgoing.map { it.second })
+
+        var selectedIdx = -1
         var bestAngleDiff = Float.MAX_VALUE
         val expectedRelAngle = expectedRelativeAngleDeg(maneuver)
 
-        for (branch in branches) {
-            val relDeg = normalizeRelativeAngleDeg(branch.bearingDegrees - vehicleHeadingDeg)
-            // Skip drawing the incoming leg duplicate (within 25 deg of 180)
-            if (abs(abs(relDeg) - 180f) < 25f) continue
-
-            val rad = Math.toRadians((relDeg - 90f).toDouble())
+        outgoing.forEachIndexed { idx, (branch, realRelDeg) ->
+            val displayDeg = visualAngles[idx]
+            val rad = Math.toRadians((displayDeg - 90f).toDouble())
             val end = Offset(
-                x = center.x + (cos(rad) * armRadius).toFloat(),
-                y = center.y + (sin(rad) * armRadius).toFloat()
+                x = center.x + (cos(rad) * edgeExtendRadius).toFloat(),
+                y = center.y + (sin(rad) * edgeExtendRadius).toFloat()
             )
             val widthDp = when {
                 branch.roadClass.startsWith("motorway") || branch.roadClass.startsWith("trunk") -> 16f
@@ -290,54 +295,55 @@ private fun OsmJunctionGeometryCanvas(
                 else -> 10f
             }
 
-            // Outer road casing
+            // Outer road casing extending cleanly to card edge
             drawLine(
                 color = if (branch.isElevated) elevatedEdge else normalEdge,
                 start = center,
                 end = end,
                 strokeWidth = (widthDp + 4f).dp.toPx(),
-                cap = StrokeCap.Round
+                cap = StrokeCap.Butt
             )
-            // Inner asphalt surface
+            // Inner asphalt surface extending cleanly to card edge
             drawLine(
                 color = roadFill,
                 start = center,
                 end = end,
                 strokeWidth = widthDp.dp.toPx(),
-                cap = StrokeCap.Round
+                cap = StrokeCap.Butt
             )
 
-            // Pick target branch: explicit isTargetRoute first, otherwise closest angle to maneuver
-            val angleDiff = abs(relDeg - expectedRelAngle)
+            val angleDiff = abs(realRelDeg - expectedRelAngle)
             if (branch.isTargetRoute) {
-                selectedBranch = branch
+                selectedIdx = idx
                 bestAngleDiff = -1f
             } else if (bestAngleDiff >= 0f && angleDiff < bestAngleDiff) {
                 bestAngleDiff = angleDiff
-                selectedBranch = branch
+                selectedIdx = idx
             }
         }
 
-        // Draw crisp hub circle at intersection center
+        // Seamless junction hub circle joining approach and outgoing legs
         drawCircle(
             color = roadFill,
             radius = 9.dp.toPx(),
             center = center
         )
 
-        // Draw high-contrast guidance trajectory curve from approach into the target OSM branch
-        val targetRelDeg = selectedBranch?.let {
-            normalizeRelativeAngleDeg(it.bearingDegrees - vehicleHeadingDeg)
-        } ?: expectedRelAngle
+        // Draw high-contrast guidance trajectory curve into the target branch
+        val targetDisplayDeg = if (selectedIdx in visualAngles.indices) {
+            visualAngles[selectedIdx]
+        } else {
+            expectedRelAngle
+        }
 
-        val targetRad = Math.toRadians((targetRelDeg - 90f).toDouble())
+        val targetRad = Math.toRadians((targetDisplayDeg - 90f).toDouble())
         val tip = Offset(
-            x = center.x + (cos(targetRad) * armRadius * 0.86f).toFloat(),
-            y = center.y + (sin(targetRad) * armRadius * 0.86f).toFloat()
+            x = center.x + (cos(targetRad) * trajectoryReach).toFloat(),
+            y = center.y + (sin(targetRad) * trajectoryReach).toFloat()
         )
 
         val curvePath = Path().apply {
-            moveTo(approachStart.x, approachStart.y - 4.dp.toPx())
+            moveTo(approachStart.x, h - 6.dp.toPx())
             quadraticTo(center.x, center.y, tip.x, tip.y)
         }
 
@@ -375,6 +381,25 @@ private fun OsmJunctionGeometryCanvas(
             style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
+}
+
+/**
+ * Ensures adjacent branches separated by less than 32 deg (common in highway ramps / Y-forks)
+ * are visually spread apart to at least 32 deg so drivers can distinguish them in 0.5s.
+ */
+private fun spreadNarrowForkAngles(sortedAngles: List<Float>): List<Float> {
+    if (sortedAngles.size < 2) return sortedAngles
+    val result = sortedAngles.toMutableList()
+    val minSeparation = 32f
+    for (i in 0 until result.lastIndex) {
+        val gap = result[i + 1] - result[i]
+        if (gap in 0f..minSeparation) {
+            val push = (minSeparation - gap) * 0.5f
+            result[i] -= push
+            result[i + 1] += push
+        }
+    }
+    return result
 }
 
 private fun normalizeRelativeAngleDeg(deg: Float): Float {

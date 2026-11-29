@@ -1,6 +1,10 @@
 package tw.carguide.feature.overlay.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -95,17 +99,30 @@ fun GuidanceOverlayCard(
             targetState = isCollapsed,
             contentAlignment = Alignment.TopCenter,
             transitionSpec = {
-                (fadeIn(animationSpec = tween(150)) + scaleIn(
-                    initialScale = 0.94f,
+                (fadeIn(animationSpec = tween(180)) + scaleIn(
+                    initialScale = 0.90f,
                     transformOrigin = TransformOrigin(0.5f, 0f),
-                    animationSpec = tween(150)
-                )).togetherWith(
-                    fadeOut(animationSpec = tween(100)) + scaleOut(
-                        targetScale = 0.94f,
-                        transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = tween(100)
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
                     )
-                ).using(null)
+                )).togetherWith(
+                    fadeOut(animationSpec = tween(110)) + scaleOut(
+                        targetScale = 0.92f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = tween(110)
+                    )
+                ).using(
+                    SizeTransform(
+                        clip = false,
+                        sizeAnimationSpec = { _, _ ->
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        }
+                    )
+                )
             },
             label = "overlayExpandCollapse"
         ) { collapsed ->
@@ -283,6 +300,12 @@ private fun ExpandedGuidanceCard(
                 cornerRadiusDp = 24.dp,
                 isOverlay = true,
                 elevation = 14.dp
+            )
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
             )
             .glassClickable(onClick = onCollapse)
             .padding(horizontal = 16.dp, vertical = 14.dp)
