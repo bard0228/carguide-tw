@@ -449,13 +449,13 @@ object SpatialGuidanceController {
                 )
                 delay(3_200L)
 
-                // Step 3: Urban Complex Junction (240m <= 400m -> EXPANDED_OVERLAY + OSM 4-way Canvas + 4 lanes)
+                // Step 3: Urban Complex Junction (240m <= 400m -> EXPANDED_OVERLAY + OSM 4-way Canvas)
                 evaluateAndPublish(
                     appCtx,
                     title = "240 公尺",
                     text = "向左轉前往環中路一段",
-                    lat = 24.1932,
-                    lng = 120.6848,
+                    lat = 24.20066,
+                    lng = 120.68669,
                     headingDeg = 2f,
                     speedKmh = 46
                 )
@@ -466,8 +466,8 @@ object SpatialGuidanceController {
                     appCtx,
                     title = "75 公尺",
                     text = "向左轉前往環中路一段",
-                    lat = 24.1940,
-                    lng = 120.6848,
+                    lat = 24.20080,
+                    lng = 120.68669,
                     headingDeg = 0f,
                     speedKmh = 28
                 )

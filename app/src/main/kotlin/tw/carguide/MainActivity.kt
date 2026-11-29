@@ -11,6 +11,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +21,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,6 +33,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -176,18 +181,22 @@ private fun CarGuideHomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    var permissionsExpanded by remember { mutableStateOf(false) }
+
+    @OptIn(ExperimentalFoundationApi::class)
     Box(modifier = Modifier.fillMaxSize()) {
         LiquidGlassAmbientBackdrop()
 
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Top bar: Title (tap 5 times to open hidden Crash/Error Report drawer) + Light/Dark switcher
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -241,7 +250,13 @@ private fun CarGuideHomeScreen(
                 )
             }
 
-            // Permissions card
+            // Permissions card (collapsible, collapsed by default)
+            val grantedCount = listOf(
+                permissions.notificationAccessGranted,
+                permissions.overlayPermissionGranted,
+                permissions.fineLocationGranted,
+                permissions.usageAccessGranted
+            ).count { it }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,62 +264,103 @@ private fun CarGuideHomeScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "系統權限狀態",
-                    color = palette.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                PermissionRow(
-                    title = "通知存取權",
-                    subtitle = "監聽 Google Maps 導航通知",
-                    granted = permissions.notificationAccessGranted,
-                    onRequest = {
-                        context.startActivity(PermissionChecker.notificationSettingsIntent())
-                    }
-                )
-
-                PermissionRow(
-                    title = "懸浮視窗權限",
-                    subtitle = "顯示上方車道與高架引導卡片",
-                    granted = permissions.overlayPermissionGranted,
-                    onRequest = {
-                        context.startActivity(PermissionChecker.overlaySettingsIntent(context))
-                    }
-                )
-
-                PermissionRow(
-                    title = "精準定位權限",
-                    subtitle = "車速與離線圖資空間匹配",
-                    granted = permissions.fineLocationGranted,
-                    onRequest = {
-                        val toRequest = buildList {
-                            add(Manifest.permission.ACCESS_FINE_LOCATION)
-                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        }.toTypedArray()
-                        runtimePermissionLauncher.launch(toRequest)
-                    }
-                )
-
-                PermissionRow(
-                    title = "使用情況存取權",
-                    subtitle = "偵測 Google Maps 是否位於前景（自動開關懸浮窗）",
-                    granted = permissions.usageAccessGranted,
-                    onRequest = {
-                        runCatching {
-                            context.startActivity(PermissionChecker.usageAccessSettingsIntent(context))
-                        }.onFailure {
-                            context.startActivity(
-                                android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { permissionsExpanded = !permissionsExpanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "系統權限狀態",
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.innerChipSurface)
+                                .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = if (grantedCount == 4) "已就緒 4/4" else "已授權 $grantedCount/4",
+                                color = if (grantedCount == 4) palette.statusReadyContent else palette.accentPrepare,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                )
+
+                    Text(
+                        text = if (permissionsExpanded) "收合 ▲" else "展開 ▼",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                AnimatedVisibility(visible = permissionsExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PermissionRow(
+                            title = "通知存取權",
+                            subtitle = "監聽 Google Maps 導航通知",
+                            granted = permissions.notificationAccessGranted,
+                            onRequest = {
+                                context.startActivity(PermissionChecker.notificationSettingsIntent())
+                            }
+                        )
+
+                        PermissionRow(
+                            title = "懸浮視窗權限",
+                            subtitle = "顯示上方車道與高架引導卡片",
+                            granted = permissions.overlayPermissionGranted,
+                            onRequest = {
+                                context.startActivity(PermissionChecker.overlaySettingsIntent(context))
+                            }
+                        )
+
+                        PermissionRow(
+                            title = "精準定位權限",
+                            subtitle = "車速與離線圖資空間匹配",
+                            granted = permissions.fineLocationGranted,
+                            onRequest = {
+                                val toRequest = buildList {
+                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        add(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }.toTypedArray()
+                                runtimePermissionLauncher.launch(toRequest)
+                            }
+                        )
+
+                        PermissionRow(
+                            title = "使用情況存取權",
+                            subtitle = "偵測 Google Maps 是否位於前景（自動開關懸浮窗）",
+                            granted = permissions.usageAccessGranted,
+                            onRequest = {
+                                runCatching {
+                                    context.startActivity(PermissionChecker.usageAccessSettingsIntent(context))
+                                }.onFailure {
+                                    context.startActivity(
+                                        android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
             }
 
             // Overlay service control card + Google Maps foreground auto-toggle
@@ -733,152 +789,150 @@ private fun CarGuideHomeScreen(
                         lineHeight = 16.sp
                     )
                 }
+                }
+            }
             }
 
-            // Ticket #5: Android Auto Coolwalk Event-Driven Media Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Android Auto 車機副卡",
-                            color = palette.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = when {
-                                !coolwalkEnabled -> "已停用（不推送 Coolwalk 副卡）"
-                                coolwalkSessionActive -> "推送中 · 通過路口自動歸還音樂卡"
-                                else -> "待命中 · 進入預警區自動推送 512×512 圖卡"
-                            },
-                            color = when {
-                                !coolwalkEnabled -> palette.textMuted
-                                coolwalkSessionActive -> palette.accentPrimary
-                                else -> palette.statusReadyContent
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (coolwalkEnabled) palette.elevatedBadgeBg else palette.innerChipSurface)
-                            .glassClickable {
-                                SpatialGuidanceController.setCoolwalkEnabled(context, !coolwalkEnabled)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (coolwalkEnabled) "已開啟" else "已關閉",
-                            color = if (coolwalkEnabled) Color.White else palette.textSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+            // Sticky Header: Merged 即時儀表板預覽 × Android Auto 車機副卡 (pins at top when scrolling down)
+            stickyHeader {
+                val stickyBackdrop = if (palette.isDark) {
+                    Color(0xFF0A1120).copy(alpha = 0.96f)
+                } else {
+                    Color(0xFFF1F5F9).copy(alpha = 0.96f)
                 }
-
-                // Head-unit firmware compatibility toggle (ADR-002)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(stickyBackdrop, RoundedCornerShape(24.dp))
+                        .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val preserveMusic =
-                        coolwalkCompatMode == CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (preserveMusic) palette.accentPrimary else palette.innerChipSurface)
-                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
-                            .glassClickable {
-                                SpatialGuidanceController.setCoolwalkCompatibilityMode(
-                                    context,
-                                    CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC
-                                )
-                            }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "保留音樂續播",
-                            color = if (preserveMusic) Color.White else palette.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (!preserveMusic) palette.accentPrimary else palette.innerChipSurface)
-                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
-                            .glassClickable {
-                                SpatialGuidanceController.setCoolwalkCompatibilityMode(
-                                    context,
-                                    CoolwalkCompatibilityMode.ACTIVE_PLAYBACK_TAKEOVER
-                                )
-                            }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "強制接管副卡",
-                            color = if (!preserveMusic) Color.White else palette.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                // Live 512x512 Coolwalk Album Art preview when an active event is present
-                val activeEvent = uiState.activeEvent
-                if (activeEvent != null) {
-                    val coolwalkPreview = remember(activeEvent) {
-                        CoolwalkCardBitmapRenderer.render(activeEvent).asImageBitmap()
-                    }
-                    Column(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Coolwalk 副卡即時圖卡預覽（512×512 純黑高對比）",
-                            color = palette.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Image(
-                            bitmap = coolwalkPreview,
-                            contentDescription = "Android Auto Coolwalk 副卡預覽",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth(0.72f)
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(20.dp))
-                                .border(1.dp, palette.innerChipBorder, RoundedCornerShape(20.dp))
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "即時儀表板 × 車機副卡",
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when {
+                                    !coolwalkEnabled -> "Coolwalk 副卡已停用"
+                                    coolwalkSessionActive -> "Coolwalk 推送中 · 過路口自動歸還"
+                                    else -> "Coolwalk 待命 · 預警區自動推送 512×512"
+                                },
+                                color = when {
+                                    !coolwalkEnabled -> palette.textMuted
+                                    coolwalkSessionActive -> palette.accentPrimary
+                                    else -> palette.statusReadyContent
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val preserveMusic =
+                                coolwalkCompatMode == CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.innerChipSurface)
+                                    .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(10.dp))
+                                    .glassClickable {
+                                        SpatialGuidanceController.setCoolwalkCompatibilityMode(
+                                            context,
+                                            if (preserveMusic) {
+                                                CoolwalkCompatibilityMode.ACTIVE_PLAYBACK_TAKEOVER
+                                            } else {
+                                                CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC
+                                            }
+                                        )
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (preserveMusic) "保留音樂" else "強制接管",
+                                    color = palette.textSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (coolwalkEnabled) palette.elevatedBadgeBg else palette.innerChipSurface)
+                                    .glassClickable {
+                                        SpatialGuidanceController.setCoolwalkEnabled(context, !coolwalkEnabled)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (coolwalkEnabled) "副卡開" else "副卡關",
+                                    color = if (coolwalkEnabled) Color.White else palette.textSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    GuidanceOverlayCard(
+                        uiState = uiState,
+                        onToggleCollapse = { NavigationRuntime.stateHolder.toggleManualCollapse() },
+                        onCloseOverlay = {
+                            SpatialGuidanceController.cancelSequenceSimulation()
+                            NavigationRuntime.stateHolder.onNavigationCleared()
+                        },
+                        onVerticalDrag = {}
+                    )
+
+                    val event = uiState.activeEvent
+                    if (event != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                DiagnosticRow("模式", uiState.displayMode.name)
+                                DiagnosticRow("OSM 路段", diagnostics.matchedRoadName ?: "未匹配")
+                                DiagnosticRow(
+                                    "車道 / 速限",
+                                    "lanes=${event.lanes?.size ?: "null"}, limit=${event.osmSpeedLimitKmh ?: "null"}"
+                                )
+                                DiagnosticRow("路口幾何", "${event.junctionBranches?.size ?: 0} 條分支")
+                            }
+
+                            val coolwalkPreview = remember(event) {
+                                CoolwalkCardBitmapRenderer.render(event).asImageBitmap()
+                            }
+                            Image(
+                                bitmap = coolwalkPreview,
+                                contentDescription = "Android Auto Coolwalk 副卡預覽",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(1.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                            )
+                        }
                     }
                 }
             }
 
+            item {
             // Ticket #3: Dynamic Auto-Expand/Collapse & Hybrid Junction Simulator
             Column(
                 modifier = Modifier
@@ -949,14 +1003,14 @@ private fun CarGuideHomeScreen(
                 }
 
                 DebugPresetButton(
-                    label = "台中 崇德路三段左轉環中路 (OSM 4岔幾何＋4車道＋速限50)",
+                    label = "台中 崇德路三段左轉環中路 (OSM 4岔幾何＋加粗虛線＋折角)",
                     onClick = {
                         SpatialGuidanceController.replayTrajectoryPoint(
                             context = context,
                             title = "240 公尺",
                             text = "向左轉前往環中路一段",
-                            lat = 24.1932,
-                            lng = 120.6848,
+                            lat = 24.20066,
+                            lng = 120.68669,
                             headingDeg = 2f,
                             speedKmh = 46,
                             accuracyMeters = 6f
@@ -971,8 +1025,8 @@ private fun CarGuideHomeScreen(
                             context = context,
                             title = "350 公尺",
                             text = "於 34出口下匝道，往草湖行駛，向左轉",
-                            lat = 24.1932,
-                            lng = 120.6848,
+                            lat = 24.20066,
+                            lng = 120.68669,
                             headingDeg = 2f,
                             speedKmh = 62,
                             accuracyMeters = 6f
@@ -1057,46 +1111,8 @@ private fun CarGuideHomeScreen(
                 )
             }
 
-            // Live inline overlay preview + spatial diagnostics
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "即時儀表板預覽",
-                    color = palette.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                GuidanceOverlayCard(
-                    uiState = uiState,
-                    onToggleCollapse = { NavigationRuntime.stateHolder.toggleManualCollapse() },
-                    onCloseOverlay = {
-                        SpatialGuidanceController.cancelSequenceSimulation()
-                        NavigationRuntime.stateHolder.onNavigationCleared()
-                    },
-                    onVerticalDrag = {}
-                )
-
-                val event = uiState.activeEvent
-                if (event != null) {
-                    DiagnosticRow("顯示模式", uiState.displayMode.name)
-                    DiagnosticRow("OSM 匹配路段", diagnostics.matchedRoadName ?: "未匹配 / 已凍結")
-                    DiagnosticRow("Hotfix 覆寫", diagnostics.hotfixId ?: "未命中")
-                    DiagnosticRow("空間凍結狀態", diagnostics.spatialFrozenReason ?: "正常")
-                    DiagnosticRow(
-                        "嚴格降級驗證",
-                        "lanes=${event.lanes?.size ?: "null"}, limit=${event.osmSpeedLimitKmh ?: "null"}"
-                    )
-                    DiagnosticRow("路口分支幾何", "${event.junctionBranches?.size ?: 0} 條分支")
-                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
