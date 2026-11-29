@@ -115,38 +115,38 @@ fun GuidanceOverlayCard(
 
     LaunchedEffect(targetKey) {
         if (targetKey == displayedKey) return@LaunchedEffect
-        // Phase 1: Fully collapse current card/pill to 0
+        // Phase 1: Fully collapse current card/pill to 0 (1.5x faster)
         coroutineScope {
             launch {
                 scaleAnim.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutLinearInEasing)
+                    animationSpec = tween(durationMillis = 145, easing = FastOutLinearInEasing)
                 )
             }
             launch {
                 alphaAnim.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                    animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing)
                 )
             }
         }
         // Swap to new state once completely collapsed
         displayedKey = targetKey
         displayedState = uiState
-        // Phase 2: Expand new card/pill from 0 with jelly bounce
+        // Phase 2: Expand new card/pill from 0 with refined subtle jelly bounce
         coroutineScope {
             launch {
                 alphaAnim.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 220)
+                    animationSpec = tween(durationMillis = 145)
                 )
             }
             launch {
                 scaleAnim.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.54f,
-                        stiffness = 140f
+                        dampingRatio = 0.64f,
+                        stiffness = 315f
                     )
                 )
             }
