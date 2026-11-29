@@ -31,6 +31,7 @@ class MapsForegroundPolicy {
 
     fun onForegroundPackageSample(
         detectedPackage: String?,
+        isNavigating: Boolean,
         isOverlayRunning: Boolean,
         justManuallyClosed: Boolean = false
     ): Action {
@@ -44,8 +45,10 @@ class MapsForegroundPolicy {
         }
 
         val activePkg = lastNonTransientPackage ?: return Action.NONE
+        val mapsActiveAndNavigating =
+            activePkg == GoogleMapsNotificationListener.GOOGLE_MAPS_PACKAGE && isNavigating
 
-        return if (activePkg == GoogleMapsNotificationListener.GOOGLE_MAPS_PACKAGE) {
+        return if (mapsActiveAndNavigating) {
             nonMapsConsecutiveTicks = 0
             if (!isOverlayRunning && !suppressAutoStartUntilLeaveMaps) {
                 Action.START_OVERLAY
@@ -53,7 +56,9 @@ class MapsForegroundPolicy {
                 Action.NONE
             }
         } else {
-            suppressAutoStartUntilLeaveMaps = false
+            if (activePkg != GoogleMapsNotificationListener.GOOGLE_MAPS_PACKAGE || !isNavigating) {
+                suppressAutoStartUntilLeaveMaps = false
+            }
             nonMapsConsecutiveTicks += 1
             if (isOverlayRunning && nonMapsConsecutiveTicks >= BACKGROUND_DEBOUNCE_TICKS) {
                 Action.STOP_OVERLAY
@@ -81,7 +86,8 @@ class MapsForegroundPolicy {
 
 /**
  * Watches foreground app transitions via `UsageStatsManager` (no AccessibilityService)
- * and automatically starts/stops [OverlayService] when Google Maps enters/leaves foreground.
+ * combined with [NavigationRuntime] active navigation state, and automatically starts/stops
+ * [OverlayService] only when Google Maps is actively navigating in the foreground.
  */
 object MapsForegroundWatcher {
 
@@ -124,10 +130,19 @@ object MapsForegroundWatcher {
                     Settings.canDrawOverlays(appCtx)
                 ) {
                     val fgPkg = queryForegroundPackage(usageStats)
-                    val isRunningNow = NavigationRuntime.stateHolder.uiState.value.isOverlayRunning
+                    val uiState = NavigationRuntime.stateHolder.uiState.value
+                    val isNavigatingNow = uiState.isNavigating && uiState.activeEvent != null
+                    val isRunningNow = uiState.isOverlayRunning
                     val justManuallyClosed = wasOverlayRunningLastTick && !isRunningNow
 
-                    when (policy.onForegroundPackageSample(fgPkg, isRunningNow, justManuallyClosed)) {
+                    when (
+                        policy.onForegroundPackageSample(
+                            detectedPackage = fgPkg,
+                            isNavigating = isNavigatingNow,
+                            isOverlayRunning = isRunningNow,
+                            justManuallyClosed = justManuallyClosed
+                        )
+                    ) {
                         MapsForegroundPolicy.Action.START_OVERLAY -> {
                             OverlayService.start(appCtx)
                             wasOverlayRunningLastTick = true

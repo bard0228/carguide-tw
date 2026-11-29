@@ -10,20 +10,68 @@ class MapsForegroundPolicyTest {
     private val mapsPkg = GoogleMapsNotificationListener.GOOGLE_MAPS_PACKAGE
 
     @Test
-    fun `starts overlay when Google Maps enters foreground and stops after debounce when leaving`() {
+    fun `does not start overlay when browsing Google Maps without active navigation`() {
         val policy = MapsForegroundPolicy()
 
-        // Maps enters foreground -> immediately start
-        assertEquals(Action.START_OVERLAY, policy.onForegroundPackageSample(mapsPkg, isOverlayRunning = false))
-        assertEquals(Action.NONE, policy.onForegroundPackageSample(mapsPkg, isOverlayRunning = true))
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = false, isOverlayRunning = false)
+        )
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = false, isOverlayRunning = false)
+        )
+    }
+
+    @Test
+    fun `starts overlay when Google Maps is navigating in foreground and stops on background or nav end`() {
+        val policy = MapsForegroundPolicy()
+
+        // Maps foreground + navigating -> immediately start
+        assertEquals(
+            Action.START_OVERLAY,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = true, isOverlayRunning = false)
+        )
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = true, isOverlayRunning = true)
+        )
 
         // Transient SystemUI (notification shade / volume panel) should NOT stop overlay
-        assertEquals(Action.NONE, policy.onForegroundPackageSample("com.android.systemui", isOverlayRunning = true))
-        assertEquals(Action.NONE, policy.onForegroundPackageSample("com.android.systemui", isOverlayRunning = true))
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample("com.android.systemui", isNavigating = true, isOverlayRunning = true)
+        )
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample("com.android.systemui", isNavigating = true, isOverlayRunning = true)
+        )
 
         // Switch to another app -> debounce 2 ticks then stop
-        assertEquals(Action.NONE, policy.onForegroundPackageSample("com.android.chrome", isOverlayRunning = true))
-        assertEquals(Action.STOP_OVERLAY, policy.onForegroundPackageSample("com.android.chrome", isOverlayRunning = true))
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample("com.android.chrome", isNavigating = true, isOverlayRunning = true)
+        )
+        assertEquals(
+            Action.STOP_OVERLAY,
+            policy.onForegroundPackageSample("com.android.chrome", isNavigating = true, isOverlayRunning = true)
+        )
+
+        // Back in Maps while navigating -> resets debounce
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = true, isOverlayRunning = true)
+        )
+
+        // Navigation ends while in Maps -> debounce 2 ticks then stop
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = false, isOverlayRunning = true)
+        )
+        assertEquals(
+            Action.STOP_OVERLAY,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = false, isOverlayRunning = true)
+        )
     }
 
     @Test
@@ -33,13 +81,27 @@ class MapsForegroundPolicyTest {
         // Running in Maps, user taps × to close manually
         assertEquals(
             Action.NONE,
-            policy.onForegroundPackageSample(mapsPkg, isOverlayRunning = false, justManuallyClosed = true)
+            policy.onForegroundPackageSample(
+                mapsPkg,
+                isNavigating = true,
+                isOverlayRunning = false,
+                justManuallyClosed = true
+            )
         )
         // Still in Maps -> stays suppressed
-        assertEquals(Action.NONE, policy.onForegroundPackageSample(mapsPkg, isOverlayRunning = false))
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = true, isOverlayRunning = false)
+        )
 
-        // User leaves Maps for 2 ticks, then returns -> auto-starts again
-        assertEquals(Action.NONE, policy.onForegroundPackageSample("com.android.launcher", isOverlayRunning = false))
-        assertEquals(Action.START_OVERLAY, policy.onForegroundPackageSample(mapsPkg, isOverlayRunning = false))
+        // User leaves Maps, then returns while navigating -> auto-starts again
+        assertEquals(
+            Action.NONE,
+            policy.onForegroundPackageSample("com.android.launcher", isNavigating = true, isOverlayRunning = false)
+        )
+        assertEquals(
+            Action.START_OVERLAY,
+            policy.onForegroundPackageSample(mapsPkg, isNavigating = true, isOverlayRunning = false)
+        )
     }
 }

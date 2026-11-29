@@ -379,7 +379,7 @@ private fun CarGuideHomeScreen(
                             .padding(end = 10.dp)
                     ) {
                         Text(
-                            text = "跟隨 Google Maps 自動開關",
+                            text = "跟隨 Google Maps 導航自動開關",
                             color = palette.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -388,7 +388,7 @@ private fun CarGuideHomeScreen(
                             text = when {
                                 !autoOverlayOnMaps -> "關閉中（手動控制懸浮視窗）"
                                 !permissions.usageAccessGranted -> "需開啟「使用情況存取權」才能偵測前景"
-                                else -> "Maps 在前景自動開啟 · 退到背景自動關閉"
+                                else -> "Maps 導航且在前景才開啟 · 結束或退背景關閉"
                             },
                             color = when {
                                 autoOverlayOnMaps && !permissions.usageAccessGranted -> palette.statusWarnContent
