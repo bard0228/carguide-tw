@@ -96,18 +96,18 @@ fun GuidanceOverlayCard(
             targetState = isCollapsed,
             contentAlignment = Alignment.TopCenter,
             transitionSpec = {
-                (fadeIn(animationSpec = tween(140)) + scaleIn(
+                (fadeIn(animationSpec = tween(280)) + scaleIn(
                     initialScale = 0.86f,
                     transformOrigin = TransformOrigin(0.5f, 0f),
                     animationSpec = spring(
                         dampingRatio = 0.54f,
-                        stiffness = 440f
+                        stiffness = 110f
                     )
                 )).togetherWith(
-                    fadeOut(animationSpec = tween(80)) + scaleOut(
+                    fadeOut(animationSpec = tween(160)) + scaleOut(
                         targetScale = 0.90f,
                         transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = tween(80)
+                        animationSpec = tween(160)
                     )
                 ).using(null)
             },
@@ -282,7 +282,7 @@ private fun ExpandedGuidanceCard(
         jellyScale.snapTo(0.94f)
         jellyScale.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.52f, stiffness = 440f)
+            animationSpec = spring(dampingRatio = 0.52f, stiffness = 110f)
         )
     }
 
