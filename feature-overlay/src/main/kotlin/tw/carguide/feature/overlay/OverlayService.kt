@@ -149,6 +149,13 @@ class OverlayService : Service() {
         val screenHeight = resources.displayMetrics.heightPixels
         val initialY = (36f * density).roundToInt()
 
+        val screenWidthPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds.width()
+        } else {
+            resources.displayMetrics.widthPixels
+        }
+        val fixedWindowWidthPx = (screenWidthPx - (16f * density).roundToInt()).coerceAtLeast(600)
+
         // CRITICAL: Never set FLAG_BLUR_BEHIND on a non-modal overlay; on Pixel Android 14/15/16
         // it intercepts touches across the entire screen behind the overlay.
         val windowFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -156,7 +163,7 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            fixedWindowWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             windowFlags,
@@ -176,40 +183,12 @@ class OverlayService : Service() {
 
             setContent {
                 val uiState by NavigationRuntime.stateHolder.uiState.collectAsStateWithLifecycle()
-                val isExpanded = uiState.isNavigating &&
-                    uiState.activeEvent != null &&
-                    uiState.displayMode == tw.carguide.core.model.DisplayMode.EXPANDED_OVERLAY
-
-                val screenWidthPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    windowManager.currentWindowMetrics.bounds.width()
-                } else {
-                    resources.displayMetrics.widthPixels
-                }
-                val expandedWindowWidthPx = (screenWidthPx - (16f * density).roundToInt()).coerceAtLeast(600)
-
-                androidx.compose.runtime.LaunchedEffect(isExpanded) {
-                    val lp = windowLayoutParams ?: return@LaunchedEffect
-                    if (!isExpanded) {
-                        // Wait for TopCenter fade-out (100ms) while Box(fillMaxWidth(), TopCenter) keeps
-                        // the pill dead-center, then shrink WindowManager width to WRAP_CONTENT.
-                        delay(115L)
-                    }
-                    val desiredWidth = if (isExpanded) {
-                        expandedWindowWidthPx
-                    } else {
-                        WindowManager.LayoutParams.WRAP_CONTENT
-                    }
-                    if (lp.width != desiredWidth) {
-                        lp.width = desiredWidth
-                        runCatching { windowManager.updateViewLayout(this@apply, lp) }
-                    }
-                }
 
                 CarGuideTheme(themeMode = uiState.themeMode) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
                         GuidanceOverlayCard(
