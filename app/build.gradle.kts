@@ -12,8 +12,8 @@ android {
         applicationId = "tw.carguide"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.3-centerfix"
+        versionCode = 10
+        versionName = "0.6.4-autooverlay"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

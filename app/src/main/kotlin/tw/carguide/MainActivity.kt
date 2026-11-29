@@ -150,6 +150,7 @@ private fun CarGuideHomeScreen(
     val coolwalkEnabled by CoolwalkRuntimeConfig.enabled.collectAsStateWithLifecycle()
     val coolwalkCompatMode by CoolwalkRuntimeConfig.compatibilityMode.collectAsStateWithLifecycle()
     val coolwalkSessionActive by CoolwalkRuntimeConfig.sessionActive.collectAsStateWithLifecycle()
+    val autoOverlayOnMaps by SpatialGuidanceController.autoOverlayOnMaps.collectAsStateWithLifecycle()
 
     var permissions by remember { mutableStateOf(PermissionChecker.snapshot(context)) }
     var hasCrashReport by remember { mutableStateOf(CrashReportVault.hasReport(context)) }
@@ -287,58 +288,154 @@ private fun CarGuideHomeScreen(
                         runtimePermissionLauncher.launch(toRequest)
                     }
                 )
+
+                PermissionRow(
+                    title = "使用情況存取權",
+                    subtitle = "偵測 Google Maps 是否位於前景（自動開關懸浮窗）",
+                    granted = permissions.usageAccessGranted,
+                    onRequest = {
+                        runCatching {
+                            context.startActivity(PermissionChecker.usageAccessSettingsIntent(context))
+                        }.onFailure {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                )
             }
 
-            // Overlay service control card
-            Row(
+            // Overlay service control card + Google Maps foreground auto-toggle
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
                     .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "懸浮輔助視窗",
-                        color = palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (uiState.isOverlayRunning) "服務執行中" else "尚未啟動",
-                        color = if (uiState.isOverlayRunning) palette.statusReadyContent else palette.textMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "懸浮輔助視窗",
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (uiState.isOverlayRunning) "服務執行中" else "尚未啟動",
+                            color = if (uiState.isOverlayRunning) palette.statusReadyContent else palette.textMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (uiState.isOverlayRunning) palette.accentImminent else palette.accentPrimary
+                            )
+                            .glassClickable {
+                                if (uiState.isOverlayRunning) {
+                                    OverlayService.stop(context)
+                                } else if (permissions.overlayPermissionGranted) {
+                                    OverlayService.start(context)
+                                } else {
+                                    context.startActivity(PermissionChecker.overlaySettingsIntent(context))
+                                }
+                            }
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (uiState.isOverlayRunning) "停止懸浮" else "啟動懸浮",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
-                Box(
+                Row(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (uiState.isOverlayRunning) palette.accentImminent else palette.accentPrimary
-                        )
-                        .glassClickable {
-                            if (uiState.isOverlayRunning) {
-                                OverlayService.stop(context)
-                            } else if (permissions.overlayPermissionGranted) {
-                                OverlayService.start(context)
-                            } else {
-                                context.startActivity(PermissionChecker.overlaySettingsIntent(context))
-                            }
-                        }
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.innerChipSurface)
+                        .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = if (uiState.isOverlayRunning) "停止懸浮" else "啟動懸浮",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = "跟隨 Google Maps 自動開關",
+                            color = palette.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = when {
+                                !autoOverlayOnMaps -> "關閉中（手動控制懸浮視窗）"
+                                !permissions.usageAccessGranted -> "需開啟「使用情況存取權」才能偵測前景"
+                                else -> "Maps 在前景自動開啟 · 退到背景自動關閉"
+                            },
+                            color = when {
+                                autoOverlayOnMaps && !permissions.usageAccessGranted -> palette.statusWarnContent
+                                autoOverlayOnMaps -> palette.statusReadyContent
+                                else -> palette.textSecondary
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (autoOverlayOnMaps) palette.elevatedBadgeBg else palette.glassSurfaceTop)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
+                            .glassClickable {
+                                val next = !autoOverlayOnMaps
+                                SpatialGuidanceController.setAutoOverlayOnMaps(context, next)
+                                if (next && !permissions.usageAccessGranted) {
+                                    Toast.makeText(
+                                        context,
+                                        "請開啟「使用情況存取權」以偵測 Google Maps 前景",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    runCatching {
+                                        context.startActivity(PermissionChecker.usageAccessSettingsIntent(context))
+                                    }.onFailure {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (autoOverlayOnMaps) "已開啟" else "已關閉",
+                            color = if (autoOverlayOnMaps) Color.White else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 

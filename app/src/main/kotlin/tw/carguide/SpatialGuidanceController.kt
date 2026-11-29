@@ -36,6 +36,7 @@ object SpatialGuidanceController {
     private const val KEY_VOICE_PROFILE = "tts_voice_profile"
     private const val KEY_COOLWALK_ENABLED = "coolwalk_enabled"
     private const val KEY_COOLWALK_COMPAT_MODE = "coolwalk_compat_mode"
+    private const val KEY_AUTO_OVERLAY_MAPS = "auto_overlay_on_maps"
 
     private var dataSource: AndroidSqliteRoadDataSource? = null
     private var hotfixRepo: HotfixInterchangeRepository? = null
@@ -65,6 +66,9 @@ object SpatialGuidanceController {
     private val _lastSpokenText = MutableStateFlow("")
     val lastSpokenText: StateFlow<String> = _lastSpokenText.asStateFlow()
 
+    private val _autoOverlayOnMaps = MutableStateFlow(false)
+    val autoOverlayOnMaps: StateFlow<Boolean> = _autoOverlayOnMaps.asStateFlow()
+
     @Synchronized
     fun ensureInitialized(context: Context) {
         if (engine != null) return
@@ -89,6 +93,7 @@ object SpatialGuidanceController {
                     ) ?: CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC.name
                 )
             }.getOrDefault(CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC)
+            val savedAutoOverlay = prefs.getBoolean(KEY_AUTO_OVERLAY_MAPS, false)
 
             dataSource = ds
             hotfixRepo = repo
@@ -106,8 +111,10 @@ object SpatialGuidanceController {
             ttsManager = manager
             _ttsEnabled.value = savedTts
             _voiceProfile.value = savedVoice
+            _autoOverlayOnMaps.value = savedAutoOverlay
             CoolwalkRuntimeConfig.setEnabled(savedCoolwalkEnabled)
             CoolwalkRuntimeConfig.setCompatibilityMode(savedCompatMode)
+            MapsForegroundWatcher.setWatching(appCtx, savedAutoOverlay)
             startTtsStateObserver(manager)
         }.onFailure { err ->
             CrashReportVault.recordHandledError("SpatialGuidanceController.ensureInitialized", err)
@@ -132,6 +139,17 @@ object SpatialGuidanceController {
                 }
             }
         }
+    }
+
+    fun setAutoOverlayOnMaps(context: Context, enabled: Boolean) {
+        ensureInitialized(context)
+        _autoOverlayOnMaps.value = enabled
+        MapsForegroundWatcher.setWatching(context.applicationContext, enabled)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_OVERLAY_MAPS, enabled)
+            .apply()
     }
 
     fun setTtsEnabled(context: Context, enabled: Boolean) {
