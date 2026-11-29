@@ -1,9 +1,7 @@
 package tw.carguide.feature.overlay.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,11 +26,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -53,13 +54,9 @@ import tw.carguide.core.model.RoadElevationIntent
 /**
  * Single-window clickable Liquid Glass Compose overlay (Ticket #1-#6).
  *
- * - Uses TopCenter-anchored `AnimatedContent` (fade + subtle TopCenter scale) so collapse/expand
- *   always stays dead-center without ever jumping to top-left.
- * - Strictly enforces ADR-003 Strict Fallback:
- *   - `event.lanes == null` -> lane strip completely hidden.
- *   - `event.osmSpeedLimitKmh == null` -> speed limit badge completely hidden.
- *   - `event.elevationIntent == UNKNOWN` -> elevation badge completely hidden.
- * - Zero speed cameras, zero traffic lights, zero duplicate total ETA/distance.
+ * - Uses GPU-only `graphicsLayer` jelly spring (`TransformOrigin(0.5f, 0f)`) with `SizeTransform`
+ *   disabled so `WindowManager` never reallocates surface bounds per frame (0 flicker).
+ * - Strictly enforces ADR-003 Strict Fallback.
  */
 @Composable
 fun GuidanceOverlayCard(
@@ -99,30 +96,20 @@ fun GuidanceOverlayCard(
             targetState = isCollapsed,
             contentAlignment = Alignment.TopCenter,
             transitionSpec = {
-                (fadeIn(animationSpec = tween(180)) + scaleIn(
-                    initialScale = 0.90f,
+                (fadeIn(animationSpec = tween(140)) + scaleIn(
+                    initialScale = 0.86f,
                     transformOrigin = TransformOrigin(0.5f, 0f),
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+                        dampingRatio = 0.54f,
+                        stiffness = 440f
                     )
                 )).togetherWith(
-                    fadeOut(animationSpec = tween(110)) + scaleOut(
-                        targetScale = 0.92f,
+                    fadeOut(animationSpec = tween(80)) + scaleOut(
+                        targetScale = 0.90f,
                         transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = tween(110)
+                        animationSpec = tween(80)
                     )
-                ).using(
-                    SizeTransform(
-                        clip = false,
-                        sizeAnimationSpec = { _, _ ->
-                            spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        }
-                    )
-                )
+                ).using(null)
             },
             label = "overlayExpandCollapse"
         ) { collapsed ->
@@ -285,6 +272,20 @@ private fun ExpandedGuidanceCard(
     val palette = LocalLiquidGlassPalette.current
     val (distNum, distUnit) = event.formattedDistance()
 
+    val layoutKey = Triple(
+        event.elevationIntent != RoadElevationIntent.UNKNOWN,
+        (event.junctionBranches?.size ?: 0) >= 2,
+        event.lanes?.size ?: 0
+    )
+    val jellyScale = remember { Animatable(1f) }
+    LaunchedEffect(layoutKey) {
+        jellyScale.snapTo(0.94f)
+        jellyScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.52f, stiffness = 440f)
+        )
+    }
+
     Column(
         modifier = Modifier
             .then(
@@ -294,18 +295,17 @@ private fun ExpandedGuidanceCard(
                     Modifier.fillMaxWidth()
                 }
             )
+            .graphicsLayer {
+                scaleX = jellyScale.value
+                scaleY = jellyScale.value
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }
             .liquidGlassSurface(
                 palette = palette,
                 shape = RoundedCornerShape(24.dp),
                 cornerRadiusDp = 24.dp,
                 isOverlay = true,
                 elevation = 14.dp
-            )
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
             )
             .glassClickable(onClick = onCollapse)
             .padding(horizontal = 16.dp, vertical = 14.dp)
