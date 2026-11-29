@@ -18,9 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -242,32 +244,41 @@ private fun OsmJunctionGeometryCanvas(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clipToBounds()) {
         val w = size.width
         val h = size.height
-        val center = Offset(w * 0.50f, h * 0.58f)
+        val center = Offset(w * 0.50f, h * 0.56f)
         val edgeExtendRadius = kotlin.math.hypot(w, h)
-        val trajectoryReach = minOf(w * 0.42f, h * 0.48f)
+        val trajectoryReach = minOf(w * 0.42f, h * 0.46f)
 
-        val roadFill = if (isDark) Color(0xFF334155) else Color(0xFF94A3B8)
-        val elevatedEdge = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.55f) else Color(0xFF0284C7).copy(alpha = 0.55f)
+        val roadFill = if (isDark) Color(0xFF283244) else Color(0xFF64748B)
+        val elevatedEdge = if (isDark) Color(0xFF38BDF8).copy(alpha = 0.72f) else Color(0xFF0284C7).copy(alpha = 0.72f)
         val normalEdge = if (isDark) Color(0xFF475569) else Color(0xFFCBD5E1)
+        val laneDashColor = Color.White.copy(alpha = if (isDark) 0.42f else 0.65f)
+        val laneDashEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 7.dp.toPx()), 0f)
 
-        // Draw incoming approach leg flush to bottom card edge (no rounded end cap)
-        val approachStart = Offset(center.x, h + 2f)
+        // Draw incoming approach leg flush to bottom card edge (thick asphalt + dashed center line)
+        val approachStart = Offset(center.x, h + 4f)
         drawLine(
             color = normalEdge,
             start = approachStart,
             end = center,
-            strokeWidth = 20.dp.toPx(),
+            strokeWidth = 34.dp.toPx(),
             cap = StrokeCap.Butt
         )
         drawLine(
             color = roadFill,
             start = approachStart,
             end = center,
-            strokeWidth = 15.dp.toPx(),
+            strokeWidth = 28.dp.toPx(),
             cap = StrokeCap.Butt
+        )
+        drawLine(
+            color = laneDashColor,
+            start = approachStart,
+            end = center,
+            strokeWidth = 1.6.dp.toPx(),
+            pathEffect = laneDashEffect
         )
 
         // Filter non-incoming branches and compute visual angles (spread narrow Y-forks for readability)
@@ -290,9 +301,9 @@ private fun OsmJunctionGeometryCanvas(
                 y = center.y + (sin(rad) * edgeExtendRadius).toFloat()
             )
             val widthDp = when {
-                branch.roadClass.startsWith("motorway") || branch.roadClass.startsWith("trunk") -> 16f
-                branch.roadClass.startsWith("primary") || branch.roadClass.startsWith("secondary") -> 13f
-                else -> 10f
+                branch.roadClass.startsWith("motorway") || branch.roadClass.startsWith("trunk") -> 28f
+                branch.roadClass.startsWith("primary") || branch.roadClass.startsWith("secondary") -> 24f
+                else -> 20f
             }
 
             // Outer road casing extending cleanly to card edge
@@ -300,7 +311,7 @@ private fun OsmJunctionGeometryCanvas(
                 color = if (branch.isElevated) elevatedEdge else normalEdge,
                 start = center,
                 end = end,
-                strokeWidth = (widthDp + 4f).dp.toPx(),
+                strokeWidth = (widthDp + 5f).dp.toPx(),
                 cap = StrokeCap.Butt
             )
             // Inner asphalt surface extending cleanly to card edge
@@ -310,6 +321,14 @@ private fun OsmJunctionGeometryCanvas(
                 end = end,
                 strokeWidth = widthDp.dp.toPx(),
                 cap = StrokeCap.Butt
+            )
+            // Dashed lane marking along each road branch
+            drawLine(
+                color = laneDashColor,
+                start = center,
+                end = end,
+                strokeWidth = 1.4.dp.toPx(),
+                pathEffect = laneDashEffect
             )
 
             val angleDiff = abs(realRelDeg - expectedRelAngle)
@@ -322,14 +341,14 @@ private fun OsmJunctionGeometryCanvas(
             }
         }
 
-        // Seamless junction hub circle joining approach and outgoing legs
+        // Seamless asphalt hub circle joining approach and outgoing legs
         drawCircle(
             color = roadFill,
-            radius = 9.dp.toPx(),
+            radius = 15.dp.toPx(),
             center = center
         )
 
-        // Draw high-contrast guidance trajectory curve into the target branch
+        // Draw high-contrast guidance trajectory following road geometry
         val targetDisplayDeg = if (selectedIdx in visualAngles.indices) {
             visualAngles[selectedIdx]
         } else {
@@ -342,27 +361,35 @@ private fun OsmJunctionGeometryCanvas(
             y = center.y + (sin(targetRad) * trajectoryReach).toFloat()
         )
 
+        // Sharp / non-smooth turns (>= 55 deg) follow the road centerline with a crisp angled bend;
+        // gentle Y-forks (< 55 deg) keep a subtle curve.
+        val isSharpTurn = abs(targetDisplayDeg) >= 55f
         val curvePath = Path().apply {
             moveTo(approachStart.x, h - 6.dp.toPx())
-            quadraticTo(center.x, center.y, tip.x, tip.y)
+            if (isSharpTurn) {
+                lineTo(center.x, center.y)
+                lineTo(tip.x, tip.y)
+            } else {
+                quadraticTo(center.x, center.y, tip.x, tip.y)
+            }
         }
 
-        // Dark contrast halo beneath trajectory curve
+        // Dark contrast halo beneath trajectory
         drawPath(
             path = curvePath,
-            color = Color(0xFF0F172A).copy(alpha = 0.72f),
-            style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            color = Color(0xFF0F172A).copy(alpha = 0.78f),
+            style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         // Bright guidance trajectory stroke
         drawPath(
             path = curvePath,
             color = trajectoryColor,
-            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
         // Trajectory arrowhead aligned with exit tangent
         val tangentAngle = atan2(tip.y - center.y, tip.x - center.x)
-        val headLen = 11.dp.toPx()
+        val headLen = 12.dp.toPx()
         val spread = Math.toRadians(34.0).toFloat()
         val headPath = Path().apply {
             moveTo(
@@ -378,7 +405,7 @@ private fun OsmJunctionGeometryCanvas(
         drawPath(
             path = headPath,
             color = trajectoryColor,
-            style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }

@@ -207,12 +207,6 @@ class OverlayService : Service() {
                                     lp.y = nextY
                                     runCatching { windowManager.updateViewLayout(this@apply, lp) }
                                 }
-                            },
-                            onOpenHud = {
-                                val hudIntent = Intent("tw.carguide.hud.ACTION_OPEN_HUD")
-                                    .setPackage(packageName)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                runCatching { startActivity(hudIntent) }
                             }
                         )
                     }

@@ -50,6 +50,8 @@ object SpatialGuidanceController {
     private const val KEY_COOLWALK_COMPAT_MODE = "coolwalk_compat_mode"
     private const val KEY_AUTO_OVERLAY_MAPS = "auto_overlay_on_maps"
     private const val KEY_LANE_INFERENCE = "lane_count_inference_enabled"
+    private const val KEY_AUTO_COLLAPSE = "auto_collapse_enabled"
+    private const val KEY_OVERLAY_OPACITY = "overlay_opacity"
 
     private var dataSource: AndroidSqliteRoadDataSource? = null
     private var hotfixRepo: HotfixInterchangeRepository? = null
@@ -150,6 +152,8 @@ object SpatialGuidanceController {
             }.getOrDefault(CoolwalkCompatibilityMode.METADATA_ONLY_PRESERVE_MUSIC)
             val savedAutoOverlay = prefs.getBoolean(KEY_AUTO_OVERLAY_MAPS, false)
             val savedLaneInference = prefs.getBoolean(KEY_LANE_INFERENCE, true)
+            val savedAutoCollapse = prefs.getBoolean(KEY_AUTO_COLLAPSE, true)
+            val savedOpacity = prefs.getFloat(KEY_OVERLAY_OPACITY, 0.85f).coerceIn(0.35f, 1.0f)
 
             dataSource = ds
             hotfixRepo = repo
@@ -170,6 +174,8 @@ object SpatialGuidanceController {
             _voiceProfile.value = savedVoice
             _autoOverlayOnMaps.value = savedAutoOverlay
             _laneCountInferenceEnabled.value = savedLaneInference
+            NavigationRuntime.stateHolder.setAutoCollapseEnabled(savedAutoCollapse)
+            NavigationRuntime.stateHolder.setOverlayOpacity(savedOpacity)
             CoolwalkRuntimeConfig.setEnabled(savedCoolwalkEnabled)
             CoolwalkRuntimeConfig.setCompatibilityMode(savedCompatMode)
             MapsForegroundWatcher.setWatching(appCtx, savedAutoOverlay)
@@ -231,7 +237,7 @@ object SpatialGuidanceController {
                 lm.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     1_000L,
-                    1f,
+                    0f,
                     gpsListener,
                     Looper.getMainLooper()
                 )
@@ -274,6 +280,27 @@ object SpatialGuidanceController {
             _lastDiagnostics.value = decision.diagnostics
             NavigationRuntime.stateHolder.onEnrichedGuidanceEvent(decision.event, parsed)
         }
+    }
+
+    fun setAutoCollapseEnabled(context: Context, enabled: Boolean) {
+        ensureInitialized(context)
+        NavigationRuntime.stateHolder.setAutoCollapseEnabled(enabled)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_COLLAPSE, enabled)
+            .apply()
+    }
+
+    fun setOverlayOpacity(context: Context, opacity: Float) {
+        ensureInitialized(context)
+        val clamped = opacity.coerceIn(0.35f, 1.0f)
+        NavigationRuntime.stateHolder.setOverlayOpacity(clamped)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_OVERLAY_OPACITY, clamped)
+            .apply()
     }
 
     fun setAutoOverlayOnMaps(context: Context, enabled: Boolean) {

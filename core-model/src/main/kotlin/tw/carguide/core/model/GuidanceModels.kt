@@ -163,6 +163,8 @@ data class NavigationUiState(
     val isManuallyCollapsed: Boolean = false,
     val isStaleFallback: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val autoCollapseEnabled: Boolean = true,
+    val overlayOpacity: Float = 0.85f,
     val activeEvent: GuidanceEvent? = null,
     val lastParsedNotification: ParsedNotification? = null
 )

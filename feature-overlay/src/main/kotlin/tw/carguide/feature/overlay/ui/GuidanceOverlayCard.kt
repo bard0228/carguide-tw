@@ -175,6 +175,7 @@ fun GuidanceOverlayCard(
             OverlayVisualKind.STANDBY -> {
                 StandbyPill(
                     isListenerConnected = renderState.isListenerConnected,
+                    overlayOpacity = renderState.overlayOpacity,
                     onCloseOverlay = onCloseOverlay,
                     onVerticalDrag = onVerticalDrag
                 )
@@ -186,6 +187,7 @@ fun GuidanceOverlayCard(
                         event = renderEvent,
                         urgencyColor = palette.urgencyColor(renderEvent.urgencyTier),
                         isStaleFallback = renderState.isStaleFallback,
+                        overlayOpacity = renderState.overlayOpacity,
                         onExpand = onToggleCollapse,
                         onCloseOverlay = onCloseOverlay
                     )
@@ -197,10 +199,10 @@ fun GuidanceOverlayCard(
                     ExpandedGuidanceCard(
                         event = renderEvent,
                         urgencyColor = palette.urgencyColor(renderEvent.urgencyTier),
+                        overlayOpacity = renderState.overlayOpacity,
                         onCollapse = onToggleCollapse,
                         onCloseOverlay = onCloseOverlay,
-                        cardWidthDp = expandedCardWidthDp,
-                        onOpenHud = onOpenHud
+                        cardWidthDp = expandedCardWidthDp
                     )
                 }
             }
@@ -211,6 +213,7 @@ fun GuidanceOverlayCard(
 @Composable
 private fun StandbyPill(
     isListenerConnected: Boolean,
+    overlayOpacity: Float,
     onCloseOverlay: () -> Unit,
     onVerticalDrag: (Float) -> Unit,
     modifier: Modifier = Modifier
@@ -226,7 +229,8 @@ private fun StandbyPill(
                 shape = RoundedCornerShape(999.dp),
                 cornerRadiusDp = 999.dp,
                 isOverlay = true,
-                elevation = 8.dp
+                elevation = 8.dp,
+                surfaceAlphaOverride = overlayOpacity
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -257,6 +261,7 @@ private fun CollapsedGuidancePill(
     event: GuidanceEvent,
     urgencyColor: Color,
     isStaleFallback: Boolean,
+    overlayOpacity: Float,
     onExpand: () -> Unit,
     onCloseOverlay: () -> Unit
 ) {
@@ -270,7 +275,8 @@ private fun CollapsedGuidancePill(
                 shape = RoundedCornerShape(999.dp),
                 cornerRadiusDp = 999.dp,
                 isOverlay = true,
-                elevation = 10.dp
+                elevation = 10.dp,
+                surfaceAlphaOverride = overlayOpacity
             )
             .glassClickable(onClick = onExpand)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -303,16 +309,9 @@ private fun CollapsedGuidancePill(
             )
         }
 
-        if (event.currentSpeedKmh > 0) {
-            Text(
-                text = "${event.currentSpeedKmh} km/h",
-                color = palette.textSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
+        // #2: Show current road OSM speed limit in CollapsedGuidancePill when available
+        event.osmSpeedLimitKmh?.let { limit ->
+            OsmSpeedLimitBadge(limitKmh = limit, sizeDp = 24)
         }
 
         if (isStaleFallback) {
@@ -337,10 +336,10 @@ private fun CollapsedGuidancePill(
 private fun ExpandedGuidanceCard(
     event: GuidanceEvent,
     urgencyColor: Color,
+    overlayOpacity: Float,
     onCollapse: () -> Unit,
     onCloseOverlay: () -> Unit,
-    cardWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
-    onOpenHud: (() -> Unit)? = null
+    cardWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified
 ) {
     val palette = LocalLiquidGlassPalette.current
     val (distNum, distUnit) = event.formattedDistance()
@@ -359,12 +358,13 @@ private fun ExpandedGuidanceCard(
                 shape = RoundedCornerShape(24.dp),
                 cornerRadiusDp = 24.dp,
                 isOverlay = true,
-                elevation = 14.dp
+                elevation = 14.dp,
+                surfaceAlphaOverride = overlayOpacity
             )
             .glassClickable(onClick = onCollapse)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        // Top strip: compact badges on left, speed limit + HUD + 收合 + × on right
+        // Top strip: compact badges on left, speed limit + 收合 + × on right (HUD removed)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -411,9 +411,6 @@ private fun ExpandedGuidanceCard(
                 // Pure OSM Speed Limit badge (Strictly hidden when null)
                 event.osmSpeedLimitKmh?.let { limit ->
                     OsmSpeedLimitBadge(limitKmh = limit)
-                }
-                if (onOpenHud != null) {
-                    CompactActionButton(label = "HUD", onClick = onOpenHud)
                 }
                 CompactVisualChip(label = "收合")
                 CompactActionButton(label = "×", onClick = onCloseOverlay)
@@ -516,27 +513,6 @@ private fun ExpandedGuidanceCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            if (event.currentSpeedKmh > 0) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier.padding(start = 8.dp)
-                ) {
-                    Text(
-                        text = event.currentSpeedKmh.toString(),
-                        color = palette.textPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                    Text(
-                        text = "km/h",
-                        color = palette.textMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
         }
 
         // Hybrid Dual-Track Simulated Junction Preview (Track A: Elevated/Surface signboard + Track B: OSM branch Canvas)
@@ -593,6 +569,9 @@ fun LaneGuidanceStrip(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLiquidGlassPalette.current
+    val activeAccent = if (palette.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    val inactiveTint = if (palette.isDark) Color(0xFFE2E8F0).copy(alpha = 0.78f) else Color(0xFF475569).copy(alpha = 0.82f)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -607,26 +586,22 @@ fun LaneGuidanceStrip(
             val primaryDir = slot.allowedDirections.firstOrNull { it != ManeuverType.UNKNOWN }
                 ?: ManeuverType.STRAIGHT
             val activeBg = if (slot.isRecommended) {
-                palette.accentPrimary.copy(alpha = if (palette.isDark) 0.30f else 0.16f)
+                activeAccent.copy(alpha = if (palette.isDark) 0.28f else 0.16f)
             } else {
                 Color.Transparent
             }
-            val arrowTint = if (slot.isRecommended) {
-                palette.accentPrimary
-            } else {
-                palette.textMuted.copy(alpha = 0.42f)
-            }
+            val arrowTint = if (slot.isRecommended) activeAccent else inactiveTint
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(34.dp)
+                    .height(36.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(activeBg)
                     .then(
                         if (slot.isRecommended) {
                             Modifier.border(
-                                width = 1.dp,
-                                color = palette.accentPrimary.copy(alpha = 0.7f),
+                                width = 1.5.dp,
+                                color = activeAccent.copy(alpha = 0.90f),
                                 shape = RoundedCornerShape(10.dp)
                             )
                         } else {
@@ -638,8 +613,8 @@ fun LaneGuidanceStrip(
                 ManeuverArrowIcon(
                     maneuver = primaryDir,
                     tint = arrowTint,
-                    modifier = Modifier.size(22.dp),
-                    strokeRatio = 0.14f
+                    modifier = Modifier.size(23.dp),
+                    strokeRatio = 0.16f
                 )
             }
         }
@@ -647,19 +622,19 @@ fun LaneGuidanceStrip(
 }
 
 @Composable
-private fun OsmSpeedLimitBadge(limitKmh: Int) {
+private fun OsmSpeedLimitBadge(limitKmh: Int, sizeDp: Int = 30) {
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(sizeDp.dp)
             .clip(CircleShape)
             .background(Color.White)
-            .border(2.5.dp, Color(0xFFDC2626), CircleShape),
+            .border(if (sizeDp < 28) 2.dp else 2.5.dp, Color(0xFFDC2626), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = limitKmh.toString(),
             color = Color(0xFF0F172A),
-            fontSize = 11.sp,
+            fontSize = if (sizeDp < 28) 10.sp else 11.sp,
             fontWeight = FontWeight.ExtraBold,
             style = TextStyle(fontFeatureSettings = "tnum")
         )

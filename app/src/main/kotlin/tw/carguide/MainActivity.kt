@@ -34,6 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,7 +70,6 @@ import tw.carguide.feature.audio.NavigationTtsManager
 import tw.carguide.feature.auto.CoolwalkCardBitmapRenderer
 import tw.carguide.feature.auto.CoolwalkCompatibilityMode
 import tw.carguide.feature.auto.CoolwalkRuntimeConfig
-import tw.carguide.feature.hud.WindshieldHudActivity
 import tw.carguide.feature.overlay.OverlayService
 import tw.carguide.feature.overlay.ui.CarGuideTheme
 import tw.carguide.feature.overlay.ui.GuidanceOverlayCard
@@ -496,50 +497,104 @@ private fun CarGuideHomeScreen(
                         )
                     }
                 }
-            }
 
-            // Ticket #6: Windshield HUD Mode (manual one-tap entry, zero gyroscope auto-switching)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlassSurface(palette = palette, shape = RoundedCornerShape(24.dp))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "前檔鏡像 HUD 模式",
-                        color = palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "純黑水平鏡像 · 恆亮防烙印 · 輕觸任意處返回",
-                        color = palette.textSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                // #9: Smart auto-collapse / auto-expand toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.innerChipSurface)
+                        .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = "直線巡航時自動收合",
+                            color = palette.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (uiState.autoCollapseEnabled) {
+                                "距路口 400m（高快速 1.2km）內展開，直線收成膠囊"
+                            } else {
+                                "關閉中：導航期間維持展開（除非手動收合）"
+                            },
+                            color = if (uiState.autoCollapseEnabled) palette.statusReadyContent else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (uiState.autoCollapseEnabled) palette.elevatedBadgeBg else palette.glassSurfaceTop)
+                            .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(12.dp))
+                            .glassClickable {
+                                SpatialGuidanceController.setAutoCollapseEnabled(
+                                    context,
+                                    !uiState.autoCollapseEnabled
+                                )
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (uiState.autoCollapseEnabled) "已開啟" else "已關閉",
+                            color = if (uiState.autoCollapseEnabled) Color.White else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
-                Box(
+                // #10: Overlay opacity slider (35% .. 100%)
+                Column(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF0F172A))
-                        .border(1.dp, palette.accentPrimary, RoundedCornerShape(16.dp))
-                        .glassClickable {
-                            context.startActivity(WindshieldHudActivity.createIntent(context))
-                        }
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.innerChipSurface)
+                        .border(0.5.dp, palette.innerChipBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Text(
-                        text = "開啟 HUD",
-                        color = Color(0xFF00E5FF),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "懸浮視窗透明度",
+                            color = palette.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${(uiState.overlayOpacity * 100).toInt()}%",
+                            color = palette.accentPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
+                    Slider(
+                        value = uiState.overlayOpacity,
+                        onValueChange = { value ->
+                            SpatialGuidanceController.setOverlayOpacity(context, value)
+                        },
+                        valueRange = 0.35f..1.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.accentPrimary,
+                            activeTrackColor = palette.accentPrimary,
+                            inactiveTrackColor = palette.innerChipBorder
+                        )
                     )
                 }
             }
@@ -1008,10 +1063,7 @@ private fun CarGuideHomeScreen(
                         SpatialGuidanceController.cancelSequenceSimulation()
                         NavigationRuntime.stateHolder.onNavigationCleared()
                     },
-                    onVerticalDrag = {},
-                    onOpenHud = {
-                        context.startActivity(WindshieldHudActivity.createIntent(context))
-                    }
+                    onVerticalDrag = {}
                 )
 
                 val event = uiState.activeEvent

@@ -60,6 +60,21 @@ class NavigationStateHolder(
         _uiState.update { it.copy(themeMode = mode) }
     }
 
+    fun setAutoCollapseEnabled(enabled: Boolean) {
+        _uiState.update { state ->
+            val nextMode = if (!enabled && state.isNavigating && state.activeEvent != null && manualOverrideMode == null) {
+                DisplayMode.EXPANDED_OVERLAY
+            } else {
+                state.displayMode
+            }
+            state.copy(autoCollapseEnabled = enabled, displayMode = nextMode)
+        }
+    }
+
+    fun setOverlayOpacity(opacity: Float) {
+        _uiState.update { it.copy(overlayOpacity = opacity.coerceIn(0.35f, 1.0f)) }
+    }
+
     fun toggleThemeMode() {
         _uiState.update { state ->
             val next = if (state.themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
@@ -129,7 +144,11 @@ class NavigationStateHolder(
             }
             lastWasAlertZone = inAlertZone
 
-            val autoMode = if (inAlertZone) DisplayMode.EXPANDED_OVERLAY else DisplayMode.COLLAPSED_PILL
+            val autoMode = if (!prev.autoCollapseEnabled || inAlertZone) {
+                DisplayMode.EXPANDED_OVERLAY
+            } else {
+                DisplayMode.COLLAPSED_PILL
+            }
             val resolvedMode = manualOverrideMode ?: autoMode
 
             prev.copy(

@@ -248,16 +248,24 @@ fun Modifier.liquidGlassSurface(
     shape: Shape = RoundedCornerShape(24.dp),
     cornerRadiusDp: Dp = 24.dp,
     isOverlay: Boolean = false,
-    elevation: Dp = 10.dp
-): Modifier = this
-    .shadow(
-        elevation = elevation,
-        shape = shape,
-        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.34f else 0.06f),
-        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.40f else 0.08f)
-    )
-    .clip(shape)
-    .background(if (isOverlay) palette.overlayCardTop else palette.glassSurfaceTop)
+    elevation: Dp = 10.dp,
+    surfaceAlphaOverride: Float? = null
+): Modifier {
+    val baseColor = if (isOverlay) palette.overlayCardTop else palette.glassSurfaceTop
+    val resolvedBg = if (surfaceAlphaOverride != null) {
+        baseColor.copy(alpha = surfaceAlphaOverride.coerceIn(0.25f, 1.0f))
+    } else {
+        baseColor
+    }
+    return this
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.34f else 0.06f),
+            spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.40f else 0.08f)
+        )
+        .clip(shape)
+        .background(resolvedBg)
     .drawWithContent {
         val radiusPx = minOf(cornerRadiusDp.toPx(), minOf(size.width, size.height) / 2f)
         val inset1 = 1.dp.toPx()
@@ -298,6 +306,7 @@ fun Modifier.liquidGlassSurface(
         color = palette.glassBorder,
         shape = shape
     )
+}
 
 /**
  * Liquid Glass physical press micro-scale (0.08s -> scale 0.96).
