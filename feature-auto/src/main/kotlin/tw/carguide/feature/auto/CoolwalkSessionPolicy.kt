@@ -93,6 +93,7 @@ object CoolwalkSessionPolicy {
 
         val elevTag = when (event.elevationIntent) {
             RoadElevationIntent.ELEVATED_RAMP -> "上高架 / 匝道"
+            RoadElevationIntent.EXIT_TO_SURFACE -> "下平面 / 匝道"
             RoadElevationIntent.SURFACE_ROAD -> "走平面 / 橋下"
             RoadElevationIntent.STAY_ELEVATED -> "維持高架主線"
             RoadElevationIntent.UNKNOWN -> ""

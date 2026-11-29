@@ -137,6 +137,17 @@ private fun ElevationSplitSignboard(
             }
         }
 
+        RoadElevationIntent.EXIT_TO_SURFACE -> {
+            leftTitle = "高架主線"
+            leftSub = "續行高架"
+            leftActive = false
+            leftBg = Color(0xFF1E293B)
+            rightTitle = "下平面 / 匝道"
+            rightSub = shortTarget
+            rightActive = true
+            rightBg = Color(0xFFB45309)
+        }
+
         RoadElevationIntent.SURFACE_ROAD -> {
             leftTitle = "高架主線"
             leftSub = "切勿上橋"

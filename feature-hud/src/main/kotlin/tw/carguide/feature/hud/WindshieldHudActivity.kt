@@ -178,6 +178,7 @@ private fun WindshieldHudScreen(
                     val badgeColor = when (snapshot.elevationIntent) {
                         RoadElevationIntent.ELEVATED_RAMP,
                         RoadElevationIntent.STAY_ELEVATED -> Color(0xFF22C55E)
+                        RoadElevationIntent.EXIT_TO_SURFACE,
                         RoadElevationIntent.SURFACE_ROAD -> Color(0xFFF59E0B)
                         RoadElevationIntent.UNKNOWN -> Color.Transparent
                     }

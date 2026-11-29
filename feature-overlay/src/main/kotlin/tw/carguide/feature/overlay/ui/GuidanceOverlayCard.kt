@@ -374,13 +374,6 @@ private fun ExpandedGuidanceCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(20.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.textMuted.copy(alpha = 0.35f))
-                )
                 if (event.elevationIntent != RoadElevationIntent.UNKNOWN) {
                     ElevationBadge(intent = event.elevationIntent, compact = true)
                 }
@@ -653,6 +646,11 @@ fun ElevationBadge(
             if (compact) "上高架" else "上高架 / 匝道",
             palette.elevatedBadgeBg,
             palette.elevatedBadgeContent
+        )
+        RoadElevationIntent.EXIT_TO_SURFACE -> Triple(
+            if (compact) "下平面" else "下平面 / 匝道",
+            palette.surfaceBadgeBg,
+            palette.surfaceBadgeContent
         )
         RoadElevationIntent.SURFACE_ROAD -> Triple(
             if (compact) "走平面" else "走平面 / 橋下",

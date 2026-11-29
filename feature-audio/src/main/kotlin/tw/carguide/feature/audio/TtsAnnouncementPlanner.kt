@@ -188,6 +188,7 @@ class TtsAnnouncementPlanner {
 
     private fun formatElevationSpeech(intent: RoadElevationIntent): String = when (intent) {
         RoadElevationIntent.ELEVATED_RAMP -> "準備上高架匝道"
+        RoadElevationIntent.EXIT_TO_SURFACE -> "準備下平面匝道"
         RoadElevationIntent.SURFACE_ROAD -> "請走橋下平面道路，切勿上高架"
         RoadElevationIntent.STAY_ELEVATED -> "請維持高架主線"
         RoadElevationIntent.UNKNOWN -> ""

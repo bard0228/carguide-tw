@@ -965,6 +965,22 @@ private fun CarGuideHomeScreen(
                 )
 
                 DebugPresetButton(
+                    label = "台74線 34出口下平面匝道 (下平面/匝道＋加粗虛線道路＋折角)",
+                    onClick = {
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "350 公尺",
+                            text = "於 34出口下匝道，往草湖行駛，向左轉",
+                            lat = 24.1932,
+                            lng = 120.6848,
+                            headingDeg = 2f,
+                            speedKmh = 62,
+                            accuracyMeters = 6f
+                        )
+                    }
+                )
+
+                DebugPresetButton(
                     label = "台74線 轉 國道1號南下 (高架招牌＋OSM分支＋Hotfix 3車道)",
                     onClick = {
                         SpatialGuidanceController.replayTrajectoryPoint(

@@ -113,6 +113,7 @@ object CoolwalkCardBitmapRenderer {
         if (spec.showElevationBanner) {
             val (bannerBg, bannerText) = when (event.elevationIntent) {
                 RoadElevationIntent.ELEVATED_RAMP -> Color.parseColor("#059669") to "上高架 / 匝道"
+                RoadElevationIntent.EXIT_TO_SURFACE -> Color.parseColor("#D97706") to "下平面 / 匝道"
                 RoadElevationIntent.SURFACE_ROAD -> Color.parseColor("#D97706") to "走平面 / 橋下"
                 RoadElevationIntent.STAY_ELEVATED -> Color.parseColor("#2563EB") to "維持高架主線"
                 RoadElevationIntent.UNKNOWN -> Color.TRANSPARENT to ""

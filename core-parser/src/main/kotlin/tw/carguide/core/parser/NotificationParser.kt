@@ -37,6 +37,15 @@ object NotificationParser {
         "正在搜尋 GPS"
     )
 
+    private val EXIT_TO_SURFACE_KEYWORDS = listOf(
+        "下匝道",
+        "下交流道",
+        "下高架",
+        "下橋",
+        "出口下",
+        "下出口"
+    )
+
     private val SURFACE_NEGATION_KEYWORDS = listOf(
         "勿上橋",
         "不上橋",
@@ -226,7 +235,10 @@ object NotificationParser {
     fun detectElevationIntent(text: String): RoadElevationIntent {
         if (text.isBlank()) return RoadElevationIntent.UNKNOWN
 
-        // Check surface / non-bridge negation FIRST so "切勿上高架橋，走平面" never maps to ELEVATED_RAMP.
+        // Check exit-to-surface ("下匝道" / "出口下") and surface negation BEFORE generic elevated/ramp keywords.
+        if (EXIT_TO_SURFACE_KEYWORDS.any { text.contains(it) }) {
+            return RoadElevationIntent.EXIT_TO_SURFACE
+        }
         if (SURFACE_NEGATION_KEYWORDS.any { text.contains(it) }) {
             return RoadElevationIntent.SURFACE_ROAD
         }

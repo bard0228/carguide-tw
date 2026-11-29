@@ -60,6 +60,21 @@ class NotificationParserTest {
     }
 
     @Test
+    fun `parses exit ramp to surface instruction as EXIT_TO_SURFACE`() {
+        val parsed = NotificationParser.parse(
+            title = "350 公尺",
+            text = "於 34出口下匝道，往草湖行駛",
+            subText = "12 分鐘 · 8.5 公里"
+        )
+
+        assertTrue(parsed.isValid)
+        assertEquals(350, parsed.distanceMeters)
+        assertEquals(RoadElevationIntent.EXIT_TO_SURFACE, parsed.elevationIntent)
+        assertEquals("往", parsed.roadPrefix)
+        assertEquals("草湖", parsed.targetRoadName)
+    }
+
+    @Test
     fun `parses urban left turn with Strict Fallback UNKNOWN elevation intent`() {
         val parsed = NotificationParser.parse(
             title = "85 公尺",

@@ -7,6 +7,7 @@ package tw.carguide.core.model
  */
 enum class RoadElevationIntent {
     ELEVATED_RAMP,
+    EXIT_TO_SURFACE,
     SURFACE_ROAD,
     STAY_ELEVATED,
     UNKNOWN
