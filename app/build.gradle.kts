@@ -12,8 +12,8 @@ android {
         applicationId = "tw.carguide"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.7.3-slowjelly"
+        versionCode = 16
+        versionName = "0.7.4-collapsethenexpand"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

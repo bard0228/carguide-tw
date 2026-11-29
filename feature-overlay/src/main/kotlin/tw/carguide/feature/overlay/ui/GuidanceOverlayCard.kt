@@ -1,14 +1,9 @@
 package tw.carguide.feature.overlay.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -27,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import tw.carguide.core.model.DisplayMode
 import tw.carguide.core.model.DistanceUrgencyTier
 import tw.carguide.core.model.GuidanceEvent
@@ -51,12 +51,45 @@ import tw.carguide.core.model.ManeuverType
 import tw.carguide.core.model.NavigationUiState
 import tw.carguide.core.model.RoadElevationIntent
 
+private enum class OverlayVisualKind {
+    STANDBY,
+    COLLAPSED_PILL,
+    EXPANDED_CARD
+}
+
+private data class OverlayRenderKey(
+    val kind: OverlayVisualKind,
+    val hasElevation: Boolean,
+    val hasBranches: Boolean,
+    val laneCount: Int
+) {
+    companion object {
+        fun from(state: NavigationUiState): OverlayRenderKey {
+            val event = state.activeEvent
+            if (!state.isNavigating || event == null || state.displayMode == DisplayMode.HIDDEN) {
+                return OverlayRenderKey(OverlayVisualKind.STANDBY, false, false, 0)
+            }
+            if (state.displayMode == DisplayMode.COLLAPSED_PILL) {
+                return OverlayRenderKey(OverlayVisualKind.COLLAPSED_PILL, false, false, 0)
+            }
+            return OverlayRenderKey(
+                kind = OverlayVisualKind.EXPANDED_CARD,
+                hasElevation = event.elevationIntent != RoadElevationIntent.UNKNOWN,
+                hasBranches = (event.junctionBranches?.size ?: 0) >= 2,
+                laneCount = event.lanes?.size ?: 0
+            )
+        }
+    }
+}
+
 /**
  * Single-window clickable Liquid Glass Compose overlay (Ticket #1-#6).
  *
- * - Uses GPU-only `graphicsLayer` jelly spring (`TransformOrigin(0.5f, 0f)`) with `SizeTransform`
- *   disabled so `WindowManager` never reallocates surface bounds per frame (0 flicker).
- * - Strictly enforces ADR-003 Strict Fallback.
+ * - Enforces sequential two-phase choreography for ALL state/size switches:
+ *   1. Full collapse of current card/pill to scale 0 at TopCenter
+ *   2. Swap to target state
+ *   3. Jelly spring expand from 0 -> 1 at TopCenter
+ * - Live distance/speed updates within the same card shape update in place without re-collapsing.
  */
 @Composable
 fun GuidanceOverlayCard(
@@ -69,67 +102,107 @@ fun GuidanceOverlayCard(
     onOpenHud: (() -> Unit)? = null
 ) {
     val palette = LocalLiquidGlassPalette.current
-    val event = uiState.activeEvent
+    val targetKey = OverlayRenderKey.from(uiState)
 
-    if (!uiState.isNavigating || event == null || uiState.displayMode == DisplayMode.HIDDEN) {
-        StandbyPill(
-            isListenerConnected = uiState.isListenerConnected,
-            onCloseOverlay = onCloseOverlay,
-            onVerticalDrag = onVerticalDrag,
-            modifier = modifier
-        )
-        return
+    var displayedState by remember { mutableStateOf(uiState) }
+    var displayedKey by remember { mutableStateOf(targetKey) }
+    val scaleAnim = remember { Animatable(1f) }
+    val alphaAnim = remember { Animatable(1f) }
+
+    if (targetKey == displayedKey) {
+        displayedState = uiState
     }
 
-    val isCollapsed = uiState.displayMode == DisplayMode.COLLAPSED_PILL
-    val urgencyColor = palette.urgencyColor(event.urgencyTier)
-
-    Box(
-        modifier = modifier.pointerInput(Unit) {
-            detectVerticalDragGestures { _, dragAmount ->
-                onVerticalDrag(dragAmount)
+    LaunchedEffect(targetKey) {
+        if (targetKey == displayedKey) return@LaunchedEffect
+        // Phase 1: Fully collapse current card/pill to 0
+        coroutineScope {
+            launch {
+                scaleAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutLinearInEasing)
+                )
             }
-        },
-        contentAlignment = Alignment.TopCenter
-    ) {
-        AnimatedContent(
-            targetState = isCollapsed,
-            contentAlignment = Alignment.TopCenter,
-            transitionSpec = {
-                (fadeIn(animationSpec = tween(280)) + scaleIn(
-                    initialScale = 0.86f,
-                    transformOrigin = TransformOrigin(0.5f, 0f),
+            launch {
+                alphaAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                )
+            }
+        }
+        // Swap to new state once completely collapsed
+        displayedKey = targetKey
+        displayedState = uiState
+        // Phase 2: Expand new card/pill from 0 with jelly bounce
+        coroutineScope {
+            launch {
+                alphaAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 220)
+                )
+            }
+            launch {
+                scaleAnim.animateTo(
+                    targetValue = 1f,
                     animationSpec = spring(
                         dampingRatio = 0.54f,
-                        stiffness = 110f
+                        stiffness = 140f
                     )
-                )).togetherWith(
-                    fadeOut(animationSpec = tween(160)) + scaleOut(
-                        targetScale = 0.90f,
-                        transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = tween(160)
-                    )
-                ).using(null)
+                )
+            }
+        }
+    }
+
+    val renderState = displayedState
+    val renderEvent = renderState.activeEvent
+
+    Box(
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { _, dragAmount ->
+                    onVerticalDrag(dragAmount)
+                }
+            }
+            .graphicsLayer {
+                scaleX = scaleAnim.value.coerceAtLeast(0.001f)
+                scaleY = scaleAnim.value.coerceAtLeast(0.001f)
+                alpha = alphaAnim.value
+                transformOrigin = TransformOrigin(0.5f, 0f)
             },
-            label = "overlayExpandCollapse"
-        ) { collapsed ->
-            if (collapsed) {
-                CollapsedGuidancePill(
-                    event = event,
-                    urgencyColor = urgencyColor,
-                    isStaleFallback = uiState.isStaleFallback,
-                    onExpand = onToggleCollapse,
-                    onCloseOverlay = onCloseOverlay
-                )
-            } else {
-                ExpandedGuidanceCard(
-                    event = event,
-                    urgencyColor = urgencyColor,
-                    onCollapse = onToggleCollapse,
+        contentAlignment = Alignment.TopCenter
+    ) {
+        when (displayedKey.kind) {
+            OverlayVisualKind.STANDBY -> {
+                StandbyPill(
+                    isListenerConnected = renderState.isListenerConnected,
                     onCloseOverlay = onCloseOverlay,
-                    cardWidthDp = expandedCardWidthDp,
-                    onOpenHud = onOpenHud
+                    onVerticalDrag = onVerticalDrag
                 )
+            }
+
+            OverlayVisualKind.COLLAPSED_PILL -> {
+                if (renderEvent != null) {
+                    CollapsedGuidancePill(
+                        event = renderEvent,
+                        urgencyColor = palette.urgencyColor(renderEvent.urgencyTier),
+                        isStaleFallback = renderState.isStaleFallback,
+                        onExpand = onToggleCollapse,
+                        onCloseOverlay = onCloseOverlay
+                    )
+                }
+            }
+
+            OverlayVisualKind.EXPANDED_CARD -> {
+                if (renderEvent != null) {
+                    ExpandedGuidanceCard(
+                        event = renderEvent,
+                        urgencyColor = palette.urgencyColor(renderEvent.urgencyTier),
+                        onCollapse = onToggleCollapse,
+                        onCloseOverlay = onCloseOverlay,
+                        cardWidthDp = expandedCardWidthDp,
+                        onOpenHud = onOpenHud
+                    )
+                }
             }
         }
     }
@@ -272,20 +345,6 @@ private fun ExpandedGuidanceCard(
     val palette = LocalLiquidGlassPalette.current
     val (distNum, distUnit) = event.formattedDistance()
 
-    val layoutKey = Triple(
-        event.elevationIntent != RoadElevationIntent.UNKNOWN,
-        (event.junctionBranches?.size ?: 0) >= 2,
-        event.lanes?.size ?: 0
-    )
-    val jellyScale = remember { Animatable(1f) }
-    LaunchedEffect(layoutKey) {
-        jellyScale.snapTo(0.94f)
-        jellyScale.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.52f, stiffness = 110f)
-        )
-    }
-
     Column(
         modifier = Modifier
             .then(
@@ -295,11 +354,6 @@ private fun ExpandedGuidanceCard(
                     Modifier.fillMaxWidth()
                 }
             )
-            .graphicsLayer {
-                scaleX = jellyScale.value
-                scaleY = jellyScale.value
-                transformOrigin = TransformOrigin(0.5f, 0f)
-            }
             .liquidGlassSurface(
                 palette = palette,
                 shape = RoundedCornerShape(24.dp),
