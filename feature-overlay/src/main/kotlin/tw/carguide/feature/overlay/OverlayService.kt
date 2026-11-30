@@ -14,9 +14,21 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import tw.carguide.core.parser.NavigationRuntime
@@ -86,6 +99,8 @@ class OverlayService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var staleTickerJob: Job? = null
+    private var stopAnimationJob: Job? = null
+    private val overlayVisible = MutableStateFlow(false)
 
     override fun onCreate() {
         super.onCreate()
@@ -95,9 +110,12 @@ class OverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopSelf()
+            gracefulStopWithAnimation()
             return START_NOT_STICKY
         }
+
+        stopAnimationJob?.cancel()
+        stopAnimationJob = null
 
         startForegroundSafely()
 
@@ -107,18 +125,34 @@ class OverlayService : Service() {
         }
 
         attachComposeOverlayIfNeeded()
+        overlayVisible.value = true
         startStaleGraceTicker()
         NavigationRuntime.stateHolder.setOverlayRunning(true)
         return START_STICKY
     }
 
     override fun onDestroy() {
+        stopAnimationJob?.cancel()
+        stopAnimationJob = null
         staleTickerJob?.cancel()
         staleTickerJob = null
         detachComposeOverlay()
         NavigationRuntime.stateHolder.setOverlayRunning(false)
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun gracefulStopWithAnimation() {
+        if (composeView == null) {
+            stopSelf()
+            return
+        }
+        if (stopAnimationJob?.isActive == true) return
+        overlayVisible.value = false
+        stopAnimationJob = serviceScope.launch {
+            delay(280L)
+            stopSelf()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -144,6 +178,7 @@ class OverlayService : Service() {
             it.moveToResumed()
         }
         overlayOwner = owner
+        overlayVisible.value = false
 
         val density = resources.displayMetrics.density
         val screenHeight = resources.displayMetrics.heightPixels
@@ -183,6 +218,11 @@ class OverlayService : Service() {
 
             setContent {
                 val uiState by NavigationRuntime.stateHolder.uiState.collectAsStateWithLifecycle()
+                val isVisible by overlayVisible.collectAsStateWithLifecycle()
+
+                LaunchedEffect(Unit) {
+                    overlayVisible.value = true
+                }
 
                 CarGuideTheme(themeMode = uiState.themeMode) {
                     Box(
@@ -191,24 +231,51 @@ class OverlayService : Service() {
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        GuidanceOverlayCard(
-                            uiState = uiState,
-                            onToggleCollapse = {
-                                NavigationRuntime.stateHolder.toggleManualCollapse()
-                            },
-                            onCloseOverlay = {
-                                stopSelf()
-                            },
-                            onVerticalDrag = { deltaY ->
-                                val lp = windowLayoutParams ?: return@GuidanceOverlayCard
-                                val maxY = (screenHeight * 0.75f).roundToInt()
-                                val nextY = (lp.y + deltaY.roundToInt()).coerceIn(0, maxY)
-                                if (nextY != lp.y) {
-                                    lp.y = nextY
-                                    runCatching { windowManager.updateViewLayout(this@apply, lp) }
+                        AnimatedVisibility(
+                            visible = isVisible,
+                            enter = slideInVertically(
+                                initialOffsetY = { -it / 2 },
+                                animationSpec = spring(
+                                    dampingRatio = 0.72f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + scaleIn(
+                                initialScale = 0.86f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.72f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + fadeIn(animationSpec = tween(durationMillis = 220)),
+                            exit = slideOutVertically(
+                                targetOffsetY = { -it / 2 },
+                                animationSpec = tween(
+                                    durationMillis = 240,
+                                    easing = FastOutLinearInEasing
+                                )
+                            ) + scaleOut(
+                                targetScale = 0.86f,
+                                animationSpec = tween(durationMillis = 240)
+                            ) + fadeOut(animationSpec = tween(durationMillis = 200))
+                        ) {
+                            GuidanceOverlayCard(
+                                uiState = uiState,
+                                onToggleCollapse = {
+                                    NavigationRuntime.stateHolder.toggleManualCollapse()
+                                },
+                                onCloseOverlay = {
+                                    gracefulStopWithAnimation()
+                                },
+                                onVerticalDrag = { deltaY ->
+                                    val lp = windowLayoutParams ?: return@GuidanceOverlayCard
+                                    val maxY = (screenHeight * 0.75f).roundToInt()
+                                    val nextY = (lp.y + deltaY.roundToInt()).coerceIn(0, maxY)
+                                    if (nextY != lp.y) {
+                                        lp.y = nextY
+                                        runCatching { windowManager.updateViewLayout(this@apply, lp) }
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
