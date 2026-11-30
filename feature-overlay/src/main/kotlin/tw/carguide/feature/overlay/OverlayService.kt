@@ -14,25 +14,21 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
@@ -54,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
@@ -150,7 +147,7 @@ class OverlayService : Service() {
         if (stopAnimationJob?.isActive == true) return
         overlayVisible.value = false
         stopAnimationJob = serviceScope.launch {
-            delay(280L)
+            delay(180L)
             stopSelf()
         }
     }
@@ -219,63 +216,87 @@ class OverlayService : Service() {
             setContent {
                 val uiState by NavigationRuntime.stateHolder.uiState.collectAsStateWithLifecycle()
                 val isVisible by overlayVisible.collectAsStateWithLifecycle()
+                val windowScale = remember { Animatable(0f) }
+                val windowAlpha = remember { Animatable(0f) }
 
                 LaunchedEffect(Unit) {
                     overlayVisible.value = true
+                }
+
+                LaunchedEffect(isVisible) {
+                    if (isVisible) {
+                        coroutineScope {
+                            launch {
+                                windowAlpha.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 145)
+                                )
+                            }
+                            launch {
+                                windowScale.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.64f,
+                                        stiffness = 315f
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        coroutineScope {
+                            launch {
+                                windowScale.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = 145,
+                                        easing = FastOutLinearInEasing
+                                    )
+                                )
+                            }
+                            launch {
+                                windowAlpha.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = 120,
+                                        easing = FastOutLinearInEasing
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
 
                 CarGuideTheme(themeMode = uiState.themeMode) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 4.dp)
+                            .graphicsLayer {
+                                scaleX = windowScale.value.coerceAtLeast(0.001f)
+                                scaleY = windowScale.value.coerceAtLeast(0.001f)
+                                alpha = windowAlpha.value
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                            },
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        AnimatedVisibility(
-                            visible = isVisible,
-                            enter = slideInVertically(
-                                initialOffsetY = { -it / 2 },
-                                animationSpec = spring(
-                                    dampingRatio = 0.72f,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) + scaleIn(
-                                initialScale = 0.86f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.72f,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) + fadeIn(animationSpec = tween(durationMillis = 220)),
-                            exit = slideOutVertically(
-                                targetOffsetY = { -it / 2 },
-                                animationSpec = tween(
-                                    durationMillis = 240,
-                                    easing = FastOutLinearInEasing
-                                )
-                            ) + scaleOut(
-                                targetScale = 0.86f,
-                                animationSpec = tween(durationMillis = 240)
-                            ) + fadeOut(animationSpec = tween(durationMillis = 200))
-                        ) {
-                            GuidanceOverlayCard(
-                                uiState = uiState,
-                                onToggleCollapse = {
-                                    NavigationRuntime.stateHolder.toggleManualCollapse()
-                                },
-                                onCloseOverlay = {
-                                    gracefulStopWithAnimation()
-                                },
-                                onVerticalDrag = { deltaY ->
-                                    val lp = windowLayoutParams ?: return@GuidanceOverlayCard
-                                    val maxY = (screenHeight * 0.75f).roundToInt()
-                                    val nextY = (lp.y + deltaY.roundToInt()).coerceIn(0, maxY)
-                                    if (nextY != lp.y) {
-                                        lp.y = nextY
-                                        runCatching { windowManager.updateViewLayout(this@apply, lp) }
-                                    }
+                        GuidanceOverlayCard(
+                            uiState = uiState,
+                            onToggleCollapse = {
+                                NavigationRuntime.stateHolder.toggleManualCollapse()
+                            },
+                            onCloseOverlay = {
+                                gracefulStopWithAnimation()
+                            },
+                            onVerticalDrag = { deltaY ->
+                                val lp = windowLayoutParams ?: return@GuidanceOverlayCard
+                                val maxY = (screenHeight * 0.75f).roundToInt()
+                                val nextY = (lp.y + deltaY.roundToInt()).coerceIn(0, maxY)
+                                if (nextY != lp.y) {
+                                    lp.y = nextY
+                                    runCatching { windowManager.updateViewLayout(this@apply, lp) }
                                 }
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             }
