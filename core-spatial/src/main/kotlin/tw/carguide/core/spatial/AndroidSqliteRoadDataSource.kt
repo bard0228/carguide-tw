@@ -121,13 +121,33 @@ class AndroidSqliteRoadDataSource(
         const val DB_FILE_NAME = "taiwan_roads.sqlite"
         const val REQUIRED_SCHEMA_VERSION = "2"
 
+        private const val DB_PREFS = "carguide_db_prefs"
+        private const val KEY_COPIED_VERSION = "copied_db_version_code"
+
         fun openFromAssetsOrStorage(context: Context): AndroidSqliteRoadDataSource {
             val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
             val dbFile = File(baseDir, DB_FILE_NAME)
+            val appVersionCode = runCatching {
+                val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    pInfo.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    pInfo.versionCode.toLong()
+                }
+            }.getOrDefault(0L)
+            val prefs = context.getSharedPreferences(DB_PREFS, Context.MODE_PRIVATE)
+            val copiedVersion = prefs.getLong(KEY_COPIED_VERSION, -1L)
 
-            val needsCopy = !dbFile.exists() || dbFile.length() == 0L || !hasCompatibleSchema(dbFile)
+            val needsCopy = !dbFile.exists() ||
+                dbFile.length() == 0L ||
+                !hasCompatibleSchema(dbFile) ||
+                (appVersionCode > 0L && copiedVersion != appVersionCode)
             if (needsCopy) {
                 copyAssetToFile(context, dbFile)
+                if (appVersionCode > 0L) {
+                    prefs.edit().putLong(KEY_COPIED_VERSION, appVersionCode).apply()
+                }
             }
 
             val database = SQLiteDatabase.openDatabase(
