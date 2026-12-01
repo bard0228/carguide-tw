@@ -250,7 +250,7 @@ class SpatialEngineTest {
         assertNull(driftedResult.event.lanes)
         assertNull(driftedResult.event.osmSpeedLimitKmh)
 
-        val staleGps = driftedGps.copy(accuracyMeters = 5f, timestampMs = now - 4_500L)
+        val staleGps = driftedGps.copy(accuracyMeters = 5f, timestampMs = now - 9_500L)
         val staleResult = engine.evaluate(notification, staleGps, nowMs = now)
         assertNotNull(staleResult.diagnostics.spatialFrozenReason)
         assertNull(staleResult.event.lanes)

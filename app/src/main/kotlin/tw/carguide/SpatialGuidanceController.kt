@@ -75,6 +75,9 @@ object SpatialGuidanceController {
 
     private var locationManager: LocationManager? = null
 
+    @Volatile
+    private var lastRawLocation: Location? = null
+
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             val speedKmh = if (location.hasSpeed()) {
@@ -82,8 +85,19 @@ object SpatialGuidanceController {
             } else {
                 0
             }
-            val heading = if (location.hasBearing()) location.bearing else (latestGpsSample?.headingDeg ?: 0f)
+            val prevLoc = lastRawLocation
+            val derivedBearing = if (prevLoc != null && prevLoc.distanceTo(location) >= 3f) {
+                (prevLoc.bearingTo(location) + 360f) % 360f
+            } else {
+                latestGpsSample?.headingDeg ?: 0f
+            }
+            val heading = if (location.hasBearing() && location.bearing != 0f) {
+                location.bearing
+            } else {
+                derivedBearing
+            }
             val acc = if (location.hasAccuracy()) location.accuracy else 20f
+            lastRawLocation = location
             latestGpsSample = GpsSample(
                 lat = location.latitude,
                 lng = location.longitude,
@@ -233,15 +247,30 @@ object SpatialGuidanceController {
                     timestampMs = last.time
                 )
             }
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    1_000L,
-                    0f,
-                    gpsListener,
-                    Looper.getMainLooper()
-                )
-                isGpsListening = true
+            val providers = buildList {
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    add(LocationManager.GPS_PROVIDER)
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                    lm.allProviders.contains(LocationManager.FUSED_PROVIDER)
+                ) {
+                    add(LocationManager.FUSED_PROVIDER)
+                }
+                if (lm.allProviders.contains(LocationManager.PASSIVE_PROVIDER)) {
+                    add(LocationManager.PASSIVE_PROVIDER)
+                }
+            }
+            for (provider in providers) {
+                runCatching {
+                    lm.requestLocationUpdates(
+                        provider,
+                        1_000L,
+                        0f,
+                        gpsListener,
+                        Looper.getMainLooper()
+                    )
+                    isGpsListening = true
+                }
             }
         }
     }

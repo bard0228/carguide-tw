@@ -23,7 +23,7 @@ data class GpsSample(
 
     companion object {
         const val MAX_ACCURACY_METERS = 35f
-        const val MAX_AGE_MS = 3_000L
+        const val MAX_AGE_MS = 8_000L
     }
 }
 
