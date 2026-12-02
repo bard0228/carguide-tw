@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CarGuide TW — 階段二路口標線極速審核</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 16px; }
+    .wrap { max-width: 1020px; margin: 0 auto; display: grid; grid-template-columns: 1fr 380px; gap: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 16px; }
+    img { width: 100%; border-radius: 12px; border: 1px solid #475569; display: block; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
+    button.sec { background: #334155; }
+    button.ok { background: #059669; }
+    button.warn { background: #d97706; }
+    input, select { width: 100%; box-sizing: border-box; background: #0f172a; color: #fff; border: 1px solid #475569; border-radius: 10px; padding: 10px; font-size: 15px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .muted { color: #94a3b8; font-size: 13px; }
+    .preset { background: #0f172a; border: 1px solid #475569; padding: 6px 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card" style="max-width:1020px;margin:0 auto 16px auto;">
+    <div class="row" style="justify-content:space-between;">
+      <div>
+        <h2 style="margin:0 0 4px 0;">CarGuide TW — 階段二路口標線極速審核</h2>
+        <div class="muted">載入 stage2_predictions.json 與 stage2_images 資料夾；快捷鍵：<b>Enter</b> 確認並下一張、<b>S</b> 標為遮擋跳過、<b>← / →</b> 切換</div>
+      </div>
+      <div class="row">
+        <label class="muted">選 JSON：<input type="file" id="jsonFile" accept=".json" style="width:auto;" /></label>
+        <label class="muted">選圖片資料夾：<input type="file" id="imgDir" webkitdirectory multiple style="width:auto;" /></label>
+        <button class="ok" onclick="exportVerified()">匯出 verified_lanes.json</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
+      <img id="previewImg" alt="請先載入 JSON 與 stage2_images 資料夾" />
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="row" style="justify-content:space-between;">
+        <b id="titleText">尚未載入</b>
+        <span id="counterText" class="muted">0 / 0</span>
+      </div>
+      <div class="row">
+        <label class="muted"><input type="checkbox" id="onlyLow" style="width:auto;" onchange="rebuildFilter()" /> 只看低信心/遮擋</label>
+      </div>
+      <div>
+        <div class="muted">車道標線 (`turn_lanes`)</div>
+        <input id="turnInput" placeholder="例如 left|through|through;right" />
+      </div>
+      <div class="row">
+        <button class="preset" onclick="setPreset('through|through|through;slight_right')">3線右出 ↑|↑|↑↗</button>
+        <button class="preset" onclick="setPreset('through|through|slight_right')">3線專用出口 ↑|↑|↗</button>
+        <button class="preset" onclick="setPreset('left|through|through;right')">3線 ↰|↑|↑↱</button>
+        <button class="preset" onclick="setPreset('left|through;right')">2線 ↰|↑↱</button>
+        <button class="preset" onclick="setPreset('through|through;right')">2線 ↑|↑↱</button>
+        <button class="preset" onclick="setPreset('')">清空(遮擋)</button>
+      </div>
+      <div id="noteText" class="muted"></div>
+      <div class="row" style="margin-top:auto;">
+        <button class="sec" onclick="move(-1)">← 上一張</button>
+        <button class="warn" onclick="skipOccluded()">遮擋跳過 (S)</button>
+        <button class="ok" onclick="confirmNext()">確認並下一張 (Enter)</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let allItems = [], filtered = [], idx = 0, imgMap = {};
+    document.getElementById('jsonFile').addEventListener('change', async (e) => {
+      const text = await e.target.files[0].text();
+      allItems = JSON.parse(text);
+      rebuildFilter();
+    });
+    document.getElementById('imgDir').addEventListener('change', (e) => {
+      imgMap = {};
+      for (const f of e.target.files) imgMap[f.name] = URL.createObjectURL(f);
+      render();
+    });
+    function rebuildFilter() {
+      const onlyLow = document.getElementById('onlyLow').checked;
+      filtered = onlyLow ? allItems.filter(x => x.occluded || x.confidence !== 'high') : allItems;
+      idx = 0; render();
+    }
+    function render() {
+      if (!filtered.length) return;
+      const it = filtered[idx];
+      document.getElementById('titleText').textContent = `#${it.id} ${it.name} (${it.highway})`;
+      document.getElementById('counterText').textContent = `${idx + 1} / ${filtered.length}`;
+      document.getElementById('turnInput').value = it.turn_lanes || '';
+      document.getElementById('noteText').textContent = `信心度: ${it.confidence || '?'} | 遮擋: ${!!it.occluded} | ${it.notes || ''}`;
+      document.getElementById('previewImg').src = imgMap[it.file] || '';
+    }
+    function setPreset(v) { document.getElementById('turnInput').value = v; }
+    function move(d) { if (!filtered.length) return; idx = (idx + d + filtered.length) % filtered.length; render(); }
+    function confirmNext() {
+      if (!filtered.length) return;
+      const val = document.getElementById('turnInput').value.trim();
+      filtered[idx].turn_lanes = val || null;
+      filtered[idx].lanes = val ? val.split('|').length : 0;
+      filtered[idx].occluded = !val;
+      filtered[idx].verified = true;
+      move(1);
+    }
+    function skipOccluded() {
+      if (!filtered.length) return;
+      filtered[idx].turn_lanes = null;
+      filtered[idx].lanes = 0;
+      filtered[idx].occluded = true;
+      filtered[idx].verified = true;
+      move(1);
+    }
+    function exportVerified() {
+      const blob = new Blob([JSON.stringify(allItems, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'verified_lanes.json';
+      a.click();
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' && e.key !== 'Enter') return;
+      if (e.key === 'Enter') { e.preventDefault(); confirmNext(); }
+      else if (e.key.toLowerCase() === 's') skipOccluded();
+      else if (e.key === 'ArrowRight') move(1);
+      else if (e.key === 'ArrowLeft') move(-1);
+    });
+  </script>
+</body>
+</html>
