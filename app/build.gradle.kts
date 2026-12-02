@@ -12,8 +12,8 @@ android {
         applicationId = "tw.carguide"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.8.8-livegpsfix"
+        versionCode = 27
+        versionName = "0.8.9-stage1demo"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

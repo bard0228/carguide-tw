@@ -19,7 +19,8 @@ class SpatialMatcher(
         lat: Double,
         lng: Double,
         headingDeg: Float,
-        targetRoadHint: String = ""
+        targetRoadHint: String = "",
+        preferExpressway: Boolean = false
     ): SpatialMatchResult? {
         val box = GeoMath.boundingBox(lat, lng, SEARCH_RADIUS_METERS)
         val candidates = dataSource.querySegmentsInBounds(box[0], box[1], box[2], box[3])
@@ -63,7 +64,8 @@ class SpatialMatcher(
             } else {
                 0.0
             }
-            val score = dist + (headingDiff * 0.35) + nameBonus
+            val expresswayBonus = if (preferExpressway && (seg.isExpresswayClass || seg.isElevated)) -8.0 else 0.0
+            val score = dist + (headingDiff * 0.35) + nameBonus + expresswayBonus
             if (score < bestScore) {
                 bestScore = score
                 bestCandidate = seg

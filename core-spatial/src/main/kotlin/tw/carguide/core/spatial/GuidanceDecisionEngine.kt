@@ -63,7 +63,8 @@ class GuidanceDecisionEngine(
             lat = gps.lat,
             lng = gps.lng,
             headingDeg = gps.headingDeg,
-            targetRoadHint = notification.targetRoadName
+            targetRoadHint = notification.targetRoadName,
+            preferExpressway = notification.roadClassIsExpressway
         )
 
         // Rule 2: Hotfix Interchange Override

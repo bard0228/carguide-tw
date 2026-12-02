@@ -1003,6 +1003,54 @@ private fun CarGuideHomeScreen(
                 }
 
                 DebugPresetButton(
+                    label = "階段一實測①：台74北上 太平/振興出口 (3車道＋高架分流)",
+                    onClick = {
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "350 公尺",
+                            text = "靠右行駛出口匝道，前往太平／振興路",
+                            lat = 24.13205,
+                            lng = 120.70738,
+                            headingDeg = 25f,
+                            speedKmh = 74,
+                            accuracyMeters = 6f
+                        )
+                    }
+                )
+
+                DebugPresetButton(
+                    label = "階段一實測②：進化路×精武路 北行 (3車道 ↰↑|↑|↱＋4岔幾何)",
+                    onClick = {
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "180 公尺",
+                            text = "向左轉前往精武路",
+                            lat = 24.14765,
+                            lng = 120.69445,
+                            headingDeg = 0f,
+                            speedKmh = 42,
+                            accuracyMeters = 6f
+                        )
+                    }
+                )
+
+                DebugPresetButton(
+                    label = "階段一實測③：草湖交流道北上匝道口 (2車道 ↰|↑↱)",
+                    onClick = {
+                        SpatialGuidanceController.replayTrajectoryPoint(
+                            context = context,
+                            title = "220 公尺",
+                            text = "向左轉上台74線北上匝道",
+                            lat = 24.08005,
+                            lng = 120.68236,
+                            headingDeg = 10f,
+                            speedKmh = 38,
+                            accuracyMeters = 6f
+                        )
+                    }
+                )
+
+                DebugPresetButton(
                     label = "台中 崇德路三段左轉環中路 (OSM 4岔幾何＋加粗虛線＋折角)",
                     onClick = {
                         SpatialGuidanceController.replayTrajectoryPoint(
