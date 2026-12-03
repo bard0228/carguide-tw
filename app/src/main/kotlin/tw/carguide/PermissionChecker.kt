@@ -17,11 +17,12 @@ data class PermissionSnapshot(
     val notificationAccessGranted: Boolean,
     val overlayPermissionGranted: Boolean,
     val fineLocationGranted: Boolean,
+    val backgroundLocationGranted: Boolean,
     val postNotificationsGranted: Boolean,
     val usageAccessGranted: Boolean
 ) {
     val allCoreGranted: Boolean
-        get() = notificationAccessGranted && overlayPermissionGranted && fineLocationGranted
+        get() = notificationAccessGranted && overlayPermissionGranted && fineLocationGranted && backgroundLocationGranted
 }
 
 object PermissionChecker {
@@ -33,6 +34,14 @@ object PermissionChecker {
             context,
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED,
+        backgroundLocationGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        },
         postNotificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
@@ -87,6 +96,12 @@ object PermissionChecker {
     fun usageAccessSettingsIntent(context: Context): Intent =
         Intent(
             Settings.ACTION_USAGE_ACCESS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun appDetailsSettingsIntent(context: Context): Intent =
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }

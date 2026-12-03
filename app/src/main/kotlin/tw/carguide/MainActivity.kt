@@ -255,6 +255,7 @@ private fun CarGuideHomeScreen(
                 permissions.notificationAccessGranted,
                 permissions.overlayPermissionGranted,
                 permissions.fineLocationGranted,
+                permissions.backgroundLocationGranted,
                 permissions.usageAccessGranted
             ).count { it }
             Column(
@@ -292,8 +293,8 @@ private fun CarGuideHomeScreen(
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = if (grantedCount == 4) "已就緒 4/4" else "已授權 $grantedCount/4",
-                                color = if (grantedCount == 4) palette.statusReadyContent else palette.accentPrepare,
+                                text = if (grantedCount == 5) "已就緒 5/5" else "已授權 $grantedCount/5",
+                                color = if (grantedCount == 5) palette.statusReadyContent else palette.accentPrepare,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -341,6 +342,21 @@ private fun CarGuideHomeScreen(
                                     }
                                 }.toTypedArray()
                                 runtimePermissionLauncher.launch(toRequest)
+                            }
+                        )
+
+                        PermissionRow(
+                            title = "背景定位權限（一律允許）",
+                            subtitle = "必要！切換至 Google Maps 前景時持續取得 GPS 才能顯示車道線",
+                            granted = permissions.backgroundLocationGranted,
+                            onRequest = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && permissions.fineLocationGranted) {
+                                    runtimePermissionLauncher.launch(
+                                        arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                                    )
+                                } else {
+                                    context.startActivity(PermissionChecker.appDetailsSettingsIntent(context))
+                                }
                             }
                         )
 
@@ -908,6 +924,7 @@ private fun CarGuideHomeScreen(
                             ) {
                                 DiagnosticRow("模式", uiState.displayMode.name)
                                 DiagnosticRow("OSM 路段", diagnostics.matchedRoadName ?: "未匹配")
+                                DiagnosticRow("GPS 空間", diagnostics.spatialFrozenReason ?: "即時定位正常")
                                 DiagnosticRow(
                                     "車道 / 速限",
                                     "lanes=${event.lanes?.size ?: "null"}, limit=${event.osmSpeedLimitKmh ?: "null"}"
